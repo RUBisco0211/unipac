@@ -9,13 +9,14 @@ It is written when the version is cut, and it lists what that version ships.
 
 - Right-click a package in either list for its page, its name, and the update and
   uninstall the row's buttons offer, disabled where those buttons are.
-- UniPac runs on MyGo 0.10 and Onevra 2026.19. The package tables draw the new
-  scroll bar style, take the keyboard into the search field rather than scrolling
-  to it, and the app menu names the version a check found beside **Check for
-  Updates…**.
+- The package tables draw the new scroll bar style, the search field takes the
+  keyboard instead of being scrolled to, and the app menu names the version a
+  check found beside **Check for Updates…**.
 - Coming back to a search field selects what it holds, so typing replaces the
   query. Long paths now lose their start instead of their end, in a package's
   page and in Settings › About.
+- A package found by search shows its description again, and a crate installed
+  from a local path shows the version it was installed at rather than that path.
 
 ## 0.4.2 — 2026-11-16
 
