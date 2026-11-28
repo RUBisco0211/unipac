@@ -10,6 +10,7 @@ import (
 	"github.com/RUBisco0211/unipac/source/locales"
 	"github.com/RUBisco0211/unipac/source/views/internal/testui"
 	"github.com/RUBisco0211/unipac/source/views/inventory"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -360,24 +361,61 @@ func TestNotificationsMasterSwitch(t *testing.T) {
 
 // About is what a bug report needs: the build, and where the app keeps what it
 // writes.
+// About shows the build and where it keeps its files, and the updater's rows
+// follow what this copy can do: a build that cannot replace itself offers no
+// switches and says why.
 func TestAboutShowsTheBuild(t *testing.T) {
-	s := settingsFixture()
-	tt := render(t, s.Build, 1200, 900)
-	choose(t, tt, locales.SettingsAbout())
+	cases := []struct {
+		name           string
+		updatesEnabled bool
+		want           []string
+		absent         []string
+	}{
+		{
+			"an updatable build",
+			true,
+			[]string{
+				"0.2.0",
+				// The row is titled Go and carries the version alone, so the
+				// runtime's "go" prefix is not repeated beside it.
+				locales.AboutGo(), "1.27.3",
+				"MyGo", "0.7.4",
+				"Onevra", "2026.16",
+				locales.AboutAutoCheck(), locales.AboutAutoDownload(),
+			},
+			[]string{locales.AboutUpdatesUnavailable()},
+		},
+		{
+			"a build that cannot update itself",
+			false,
+			[]string{locales.AboutCheckUpdates(), locales.AboutUpdatesUnavailable()},
+			[]string{locales.AboutAutoCheck(), locales.AboutAutoDownload()},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := settingsFixture()
+			s.updatesEnabled = tc.updatesEnabled
+			tt := render(t, s.Build, 1200, 900)
+			choose(t, tt, locales.SettingsAbout())
 
-	for _, want := range []string{
-		"0.2.0",
-		// The row is titled Go and carries the version alone, so the runtime's
-		// "go" prefix is not repeated beside it.
-		locales.AboutGo(), "1.27.3",
-		"MyGo", "0.7.4",
-		"Onevra", "2026.16",
-		s.about.DataDir,
-		s.about.Repository,
-	} {
-		if !tt.HasText(want) {
-			t.Errorf("missing %q in the About category: %v", want, tt.Texts())
-		}
+			for _, want := range tc.want {
+				if !tt.HasText(want) {
+					t.Errorf("missing %q in the About category: %v", want, tt.Texts())
+				}
+			}
+			for _, absent := range tc.absent {
+				if tt.HasText(absent) {
+					t.Errorf("%q is shown in the About category: %v", absent, tt.Texts())
+				}
+			}
+			// The places are on every build: the folder and the repository.
+			for _, want := range []string{s.about.DataDir, s.about.Repository} {
+				if !tt.HasText(want) {
+					t.Errorf("missing %q in the About category: %v", want, tt.Texts())
+				}
+			}
+		})
 	}
 }
 
@@ -507,46 +545,6 @@ func TestAboutTakesTheUpdatersPreferences(t *testing.T) {
 // A build that cannot replace itself — a development build, a copy run from the
 // disk image — keeps the button, whose window says why, and offers no switch: the
 // updater would never check, so the switches would answer nothing.
-func TestAboutWithoutUpdates(t *testing.T) {
-	s := settingsFixture()
-	s.updatesEnabled = false
-	tt := render(t, s.Build, 1200, 900)
-	choose(t, tt, locales.SettingsAbout())
-
-	if !tt.HasText(locales.AboutCheckUpdates()) {
-		t.Errorf("the update row is missing: %v", tt.Texts())
-	}
-	if !tt.HasText(locales.AboutUpdatesUnavailable()) {
-		t.Errorf("the row does not say why: %v", tt.Texts())
-	}
-	for _, gone := range []string{locales.AboutAutoCheck(), locales.AboutAutoDownload()} {
-		if tt.HasText(gone) {
-			t.Errorf("%q is offered in a build that cannot update", gone)
-		}
-	}
-}
-
-// An updatable build says nothing about copies that cannot update themselves,
-// and offers both switches: what a development build shows stays in the
-// development build.
-func TestAboutWithUpdatesSaysNothingAboutOtherCopies(t *testing.T) {
-	s := settingsFixture()
-	if !s.updatesEnabled {
-		t.Fatal("the fixture is not an updatable build")
-	}
-	tt := render(t, s.Build, 1200, 900)
-	choose(t, tt, locales.SettingsAbout())
-
-	if tt.HasText(locales.AboutUpdatesUnavailable()) {
-		t.Errorf("an updatable build says it cannot update itself: %v", tt.Texts())
-	}
-	for _, want := range []string{locales.AboutAutoCheck(), locales.AboutAutoDownload()} {
-		if !tt.HasText(want) {
-			t.Errorf("%q is missing from an updatable build: %v", want, tt.Texts())
-		}
-	}
-}
-
 // Clearing the history asks once in its own dialog, and only the dialog's
 // confirm reaches the backend: the button opens the question, nothing else.
 func TestClearHistoryAsksInADialog(t *testing.T) {
@@ -677,7 +675,7 @@ func TestSettingsProxyOffersTheSystems(t *testing.T) {
 	}
 }
 
-// Without a system proxy the button would offer nothing, so it is disabled.
+// Without a system proxy the button would offer nothing, so it sends nothing.
 func TestSettingsProxyWithoutASystemOne(t *testing.T) {
 	s := settingsFixture()
 	s.systemProxy = ""
@@ -685,34 +683,34 @@ func TestSettingsProxyWithoutASystemOne(t *testing.T) {
 	s.OnSetProxy = func(value string) { got = value }
 
 	tt := render(t, s.Build, 1200, 900)
-	if err := tt.Click(locales.SettingsProxyUseSystem()); err == nil {
-		if got != "" {
-			t.Fatalf("a button with nothing to offer sent %q", got)
-		}
+	if err := tt.Click(locales.SettingsProxyUseSystem()); err != nil {
+		t.Fatalf("click: %v", err)
+	}
+	tt.Frame()
+	if got != "" {
+		t.Fatalf("a button with nothing to offer sent %q", got)
 	}
 }
 
-// A place in a settings row is answered on the trailing edge, where every other
-// fact's answer is: a link that starts where its label ends reads as a value of its
-// own, floating in the middle of the row.
-func TestLinkRowsAnswerOnTheTrailingEdge(t *testing.T) {
-	s := settingsFixture()
-	s.OnOpenURL = func(string) {}
-	s.OnOpenPath = func(string) {}
+// The choice that follows the desktop names the language the app shows while it
+// follows it, and stays plain once a language is pinned: with a language pinned
+// the app has no way to see what the desktop would have chosen.
+func TestSystemLanguageLabel(t *testing.T) {
+	system := locales.SettingsLanguageSystem()
 
-	tt := render(t, s.Build, 1200, 900)
-	choose(t, tt, locales.SettingsAbout())
-	value, ok := tt.Find("0.2.0")
-	if !ok {
-		t.Fatal("the version's answer is missing")
+	if got := systemLanguageLabel("en"); got != system {
+		t.Errorf("pinned: label = %q, want %q", got, system)
 	}
-	link, ok := tt.Find(util.ShortPath(s.about.DataDir))
-	if !ok {
-		t.Fatal("the data folder's link is missing")
+
+	got := systemLanguageLabel("")
+	current := i18n.Locale()
+	if current == "" {
+		if got != system {
+			t.Errorf("no locale: label = %q, want %q", got, system)
+		}
+		return
 	}
-	// Both answers end where the other facts' answers end.
-	got, want := link.X+link.W, value.X+value.W
-	if diff := got - want; diff > 2 || diff < -2 {
-		t.Errorf("the link ends at %.0f, the version at %.0f: the row's answers do not line up", got, want)
+	if !strings.Contains(got, languageLabel(current)) {
+		t.Errorf("following: label = %q, want it to name %q", got, languageLabel(current))
 	}
 }

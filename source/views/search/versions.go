@@ -51,6 +51,11 @@ type picker struct {
 	query  string
 	chosen string
 	list   components.ListState
+	// queryFocus is the search box's handle, and focusQuery says the dialog
+	// opens by putting the keyboard there: a query left from the last open is
+	// selected, so typing replaces it.
+	queryFocus ui.Handle
+	focusQuery bool
 }
 
 // pickable reports whether an install can offer a version at all: the manager
@@ -73,6 +78,7 @@ func (s *View) openVersions(pkg manager.Package) {
 	}
 	s.picker.pkg = pkg
 	s.picker.open = true
+	s.picker.focusQuery = true
 	s.fetchVersions(pkg)
 	s.chooseNewest()
 }
@@ -193,11 +199,22 @@ func (s *View) versionDialog(c *ui.Context) {
 			ui.Column(c).Gap(12).Children(func() {
 				components.Text(c, locales.VersionsTitle()).FontSize(16).Bold()
 				components.Text(c, locales.VersionsFor(pkg.Name, s.Data.Name(pkg.Manager))).TextColor(t.TextMuted)
-				components.TextBox(c, &s.picker.query, components.TextBoxOptions{LeadingIcon: lucide.Search()}).
+				box := components.TextBox(c, &s.picker.query, components.TextBoxOptions{LeadingIcon: lucide.Search()}).
 					Placeholder(locales.VersionsSearch()).
 					Label(locales.VersionsSearch()).
-					AutoFocus().
-					FillWidth()
+					FillWidth().
+					Bind(&s.picker.queryFocus)
+				if s.picker.focusQuery {
+					// The keyboard goes to the query as the dialog opens, without
+					// scrolling the dialog to it: the list under the field is what
+					// a scroll would move, and the field is already in view.
+					s.picker.focusQuery = false
+					if s.picker.query != "" {
+						s.picker.queryFocus.SelectAll(c)
+					} else {
+						box.Focus(ui.FocusOptions{PreventScroll: true})
+					}
+				}
 				// The list takes the height of what it holds, so the dialog is the
 				// same size for a hundred versions and for three.
 				ui.Column(c).Shrink(0).Height(s.versionHeight(t, len(shown), cut, loading || failure != nil)).Children(func() {

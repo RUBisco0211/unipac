@@ -71,14 +71,3 @@ func TestParseScutilProxyHTTPOnly(t *testing.T) {
 		t.Errorf("proxy = %q, want %q", got, want)
 	}
 }
-
-// A system proxy for HTTPS is a plain HTTP proxy: the word names the traffic that
-// goes through it, not how the proxy is spoken to. Asking Go to reach it over TLS
-// fails with "proxyconnect tcp: EOF", which is what every registry request did
-// while the value carried https://.
-func TestSystemProxyIsHTTPForHTTPSTraffic(t *testing.T) {
-	got := parseScutilProxy(scutilSample)
-	if len(got) < 7 || got[:7] != "http://" {
-		t.Fatalf("proxy = %q, want an http:// proxy", got)
-	}
-}

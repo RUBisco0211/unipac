@@ -38,6 +38,10 @@ type View struct {
 	version int
 
 	query string
+	// queryFocus is the search box's handle and queryFocused the focus it had
+	// last build, so coming back to a query selects it for replacing.
+	queryFocus   ui.Handle
+	queryFocused bool
 	// opFilter and managerFilter are multi-selects: every option starts
 	// selected. managerAll also selects managers that appear later, while an
 	// explicit set leaves new managers unchecked.
@@ -550,12 +554,13 @@ func (s *View) tablePane(c *ui.Context) {
 func (s *View) toolbar(c *ui.Context) {
 	ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(8).Wrap().
 		Padding(2, 16, 10, 16).Children(func() {
-		components.TextBox(c, &s.query, components.TextBoxOptions{
+		box := components.TextBox(c, &s.query, components.TextBoxOptions{
 			LeadingIcon: lucide.Search(),
 		}).
 			Placeholder(locales.TasksSearchPlaceholder()).
 			Label(locales.TasksSearchPlaceholder()).
 			Width(260)
+		parts.SearchField(c, box, &s.queryFocus, &s.queryFocused, s.query != "")
 
 		s.operationSelect(c)
 		s.statusSelect(c)

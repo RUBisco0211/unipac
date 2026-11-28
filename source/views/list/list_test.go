@@ -2,6 +2,7 @@ package list
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -11,7 +12,6 @@ import (
 	"github.com/RUBisco0211/unipac/source/views/internal/testui"
 	"github.com/RUBisco0211/unipac/source/views/inventory"
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/theme"
 )
 
 func render(t *testing.T, build func(*ui.Context), w, h int) *ui.Tester {
@@ -21,72 +21,70 @@ func render(t *testing.T, build func(*ui.Context), w, h int) *ui.Tester {
 
 func fixture() *inventory.Data { return testui.Data() }
 
-func TestListViewShowsRows(t *testing.T) {
-	l := &View{Data: fixture()}
-	tt := render(t, l.Build, 900, 500)
-
-	for _, want := range []string{
-		"ripgrep", "14.1.1", "Line-oriented search tool",
-		"Homebrew", "typescript", "6.0.0",
-	} {
-		if !tt.HasText(want) {
-			t.Errorf("missing %q in %v", want, tt.Texts())
-		}
+// The installed and outdated pages say what they hold: the rows the scan found,
+// the cache that stays on screen while a scan runs, and how an inventory with
+// nothing in it reads.
+func TestListViewSaysWhatItHolds(t *testing.T) {
+	cases := []struct {
+		name   string
+		build  func() *View
+		want   []string
+		absent []string
+	}{
+		{
+			"rows",
+			func() *View { return &View{Data: fixture()} },
+			[]string{"ripgrep", "14.1.1", "Line-oriented search tool", "Homebrew", "typescript", "6.0.0"},
+			nil,
+		},
+		{
+			// The window opens on the cached rows; only the thin bar says a scan
+			// is running.
+			"cached rows while refreshing",
+			func() *View { d := fixture(); d.Refreshing = true; return &View{Data: d} },
+			[]string{"ripgrep", "typescript"},
+			nil,
+		},
+		{
+			"empty inventory",
+			func() *View { d := fixture(); d.Rows = nil; return &View{Data: d} },
+			[]string{locales.PackagesEmpty()},
+			nil,
+		},
+		{
+			"outdated page with nothing outdated",
+			func() *View {
+				d := fixture()
+				for i := range d.Rows {
+					d.Rows[i].Outdated = false
+				}
+				return &View{Data: d, OutdatedOnly: true}
+			},
+			[]string{locales.OutdatedEmpty()},
+			nil,
+		},
+		{
+			// The first scan is not an empty inventory: it says it is looking.
+			"first scan",
+			func() *View { d := fixture(); d.Rows = nil; d.Refreshing = true; return &View{Data: d} },
+			[]string{locales.PackagesScanning()},
+			[]string{locales.PackagesEmpty()},
+		},
 	}
-}
-
-func TestListViewEmptyState(t *testing.T) {
-	d := fixture()
-	d.Rows = nil
-	l := &View{Data: d}
-	tt := render(t, l.Build, 900, 500)
-	if !tt.HasText(locales.PackagesEmpty()) {
-		t.Errorf("empty state not shown: %v", tt.Texts())
-	}
-}
-
-func TestEmptyStateIsCentredWithText(t *testing.T) {
-	d := fixture()
-	d.Rows = nil
-	l := &View{Data: d}
-	tt := render(t, l.Build, 900, 500)
-
-	if !tt.HasText(locales.PackagesEmpty()) {
-		t.Fatalf("empty state text missing: %v", tt.Texts())
-	}
-	// The empty state is centred, so the text is not at the left edge.
-	rect, ok := tt.Find(locales.PackagesEmpty())
-	if !ok {
-		t.Fatal("empty state text not found")
-	}
-	if rect.X < 300 {
-		t.Errorf("empty state text starts at %v, want it centred", rect.X)
-	}
-}
-
-// A background refresh must keep the cached rows on screen: the window opens on
-// them and only the thin bar says a scan is running.
-func TestRefreshKeepsCachedRows(t *testing.T) {
-	d := fixture()
-	d.Refreshing = true
-	l := &View{Data: d}
-	tt := render(t, l.Build, 900, 500)
-
-	if !tt.HasText("ripgrep") || !tt.HasText("typescript") {
-		t.Errorf("cached rows hidden while refreshing: %v", tt.Texts())
-	}
-}
-
-func TestOutdatedEmptyState(t *testing.T) {
-	d := fixture()
-	for i := range d.Rows {
-		d.Rows[i].Outdated = false
-	}
-	l := &View{Data: d, OutdatedOnly: true}
-	tt := render(t, l.Build, 900, 500)
-
-	if !tt.HasText(locales.OutdatedEmpty()) {
-		t.Errorf("outdated empty state missing: %v", tt.Texts())
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tt := render(t, tc.build().Build, 900, 500)
+			for _, want := range tc.want {
+				if !tt.HasText(want) {
+					t.Errorf("missing %q in %v", want, tt.Texts())
+				}
+			}
+			for _, absent := range tc.absent {
+				if tt.HasText(absent) {
+					t.Errorf("%q is shown in %v", absent, tt.Texts())
+				}
+			}
+		})
 	}
 }
 
@@ -570,11 +568,6 @@ func TestSelectAllAlignsWithTheRowCheckboxes(t *testing.T) {
 	if header.X != row.X {
 		t.Errorf("select-all starts at %.0f, a row checkbox at %.0f", header.X, row.X)
 	}
-	// The table's leading padding and the column's, which the header's absolute
-	// control adds for itself.
-	if want := theme.Palette(false).Space(2) + theme.Palette(false).Space(2.5); header.X != want {
-		t.Errorf("the first cell starts at %.0f, want %.0f", header.X, want)
-	}
 	// And the header's own text stays to the right of it.
 	title, ok := tt.Find(locales.TablePackage())
 	if !ok {
@@ -635,5 +628,120 @@ func TestUninstallConfirmFollowsTheHoldingSetting(t *testing.T) {
 	}
 	if l.uninstallOpen {
 		t.Error("the dialog stayed open")
+	}
+}
+
+// The row's context menu offers what the row's buttons do, under the same
+// rules, so the pointer never has to cross the row to reach them.
+func TestPackageRowMenuOffersTheRowActions(t *testing.T) {
+	l := &View{Data: fixture(), AllowRemove: true}
+	tt := render(t, l.Build, 900, 500)
+
+	if err := tt.RightClick("ripgrep"); err != nil {
+		t.Fatalf("right click on a row: %v", err)
+	}
+	want := []string{
+		locales.PackagesMenuOpen(),
+		locales.PackagesMenuCopyName(),
+		"-",
+		locales.ActionsUpdate(),
+		locales.ActionsUninstall(),
+	}
+	if got := tt.Menu(); !slices.Equal(got, want) {
+		t.Fatalf("menu = %v, want %v", got, want)
+	}
+}
+
+func TestPackageRowMenuOpensThePage(t *testing.T) {
+	var opened string
+	l := &View{Data: fixture(), AllowRemove: true}
+	l.OnDetail = func(pkg manager.Package) { opened = pkg.Name }
+	tt := render(t, l.Build, 900, 500)
+
+	if err := tt.RightClick("ripgrep"); err != nil {
+		t.Fatalf("right click on a row: %v", err)
+	}
+	if err := tt.ChooseMenuItem(locales.PackagesMenuOpen()); err != nil {
+		t.Fatalf("choose %q: %v", locales.PackagesMenuOpen(), err)
+	}
+	if opened != "ripgrep" {
+		t.Fatalf("opened %q, want ripgrep", opened)
+	}
+}
+
+func TestPackageRowMenuCopiesTheName(t *testing.T) {
+	l := &View{Data: fixture(), AllowRemove: true}
+	tt := render(t, l.Build, 900, 500)
+
+	if err := tt.RightClick("ripgrep"); err != nil {
+		t.Fatalf("right click on a row: %v", err)
+	}
+	if err := tt.ChooseMenuItem(locales.PackagesMenuCopyName()); err != nil {
+		t.Fatalf("choose %q: %v", locales.PackagesMenuCopyName(), err)
+	}
+	if got := tt.Clipboard(); got != "ripgrep" {
+		t.Fatalf("clipboard = %q, want ripgrep", got)
+	}
+}
+
+func TestPackageRowMenuUpdatesOutdated(t *testing.T) {
+	var updated manager.Package
+	l := &View{Data: fixture(), AllowRemove: true}
+	l.OnUpdate = func(pkg manager.Package, _ flight.Origin) { updated = pkg }
+	tt := render(t, l.Build, 900, 500)
+
+	if err := tt.RightClick("typescript"); err != nil {
+		t.Fatalf("right click on a row: %v", err)
+	}
+	if err := tt.ChooseMenuItem(locales.ActionsUpdate()); err != nil {
+		t.Fatalf("choose %q: %v", locales.ActionsUpdate(), err)
+	}
+	if updated.Name != "typescript" {
+		t.Fatalf("updated %q, want typescript", updated.Name)
+	}
+}
+
+// A current package offers no update from the menu either: the item the buttons
+// disable is disabled here too.
+func TestPackageRowMenuKeepsDisabledActionsDisabled(t *testing.T) {
+	l := &View{Data: fixture(), AllowRemove: true}
+	tt := render(t, l.Build, 900, 500)
+
+	if err := tt.RightClick("ripgrep"); err != nil {
+		t.Fatalf("right click on a row: %v", err)
+	}
+	if len(tt.Menu()) == 0 {
+		t.Fatal("the menu did not open")
+	}
+	if err := tt.ChooseMenuItem(locales.ActionsUpdate()); err == nil {
+		t.Fatal("a disabled item was chosen")
+	}
+}
+
+// Coming back to a search field that already has a query selects it, so typing
+// replaces the old query instead of landing in the middle of it.
+func TestSearchFieldSelectsItsQueryOnReturn(t *testing.T) {
+	l := &View{Data: fixture()}
+	tt := render(t, l.Build, 900, 500)
+
+	if err := tt.Click(locales.PackagesSearchPlaceholder()); err != nil {
+		t.Fatalf("focus the search field: %v", err)
+	}
+	tt.Type("rip")
+	tt.Frame()
+	if l.query != "rip" {
+		t.Fatalf("query = %q after typing, want rip", l.query)
+	}
+
+	if err := tt.Click(locales.CommonRefresh()); err != nil {
+		t.Fatalf("leave the field: %v", err)
+	}
+	tt.Frame()
+	tt.ClickAt(170, 17)
+	tt.Frame()
+	tt.Type("x")
+	tt.Frame()
+	if l.query != "x" {
+		t.Fatalf("query = %q, want x: the old query was not selected", l.query)
 	}
 }

@@ -13,17 +13,38 @@ import (
 )
 
 // The About section links the project's home; the constant must not drift from
-// the repository the code is actually pushed to.
+// the repository the code is actually pushed to. A checkout may name it over
+// https or ssh, which are the same repository.
 func TestAppRepositoryIsTheRemote(t *testing.T) {
 	out, err := exec.Command("git", "remote", "get-url", "origin").Output()
 	if err != nil {
 		t.Skipf("no git origin on this machine: %v", err)
 	}
-	remote := strings.TrimSpace(string(out))
-	remote = strings.TrimSuffix(remote, ".git")
-	if remote != appRepository {
-		t.Errorf("appRepository = %q, origin = %q", appRepository, remote)
+	remote := repoPath(string(out))
+	if want := repoPath(appRepository); remote != want {
+		t.Errorf("origin names %q, appRepository %q", remote, want)
 	}
+}
+
+// repoPath is the owner/repo part of a git remote, in https, ssh or scp form.
+func repoPath(remote string) string {
+	remote = strings.TrimSuffix(strings.TrimSpace(remote), ".git")
+	if _, rest, ok := strings.Cut(remote, "://"); ok {
+		if at := strings.Index(rest, "@"); at >= 0 {
+			rest = rest[at+1:]
+		}
+		if _, path, ok := strings.Cut(rest, "/"); ok {
+			return path
+		}
+		return ""
+	}
+	if at := strings.LastIndex(remote, "@"); at >= 0 {
+		rest := remote[at+1:]
+		if _, path, ok := strings.Cut(rest, ":"); ok {
+			return path
+		}
+	}
+	return ""
 }
 
 // An install records the version it goes to. A search result is not installed,

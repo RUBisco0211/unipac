@@ -18,7 +18,10 @@ func main() {
 	// after launch and then once a day; builds that cannot update themselves,
 	// such as a development build, never check.
 	mygo.Use(updaternative.Plugin)
-	mygo.App.SetMenu(appMenu())
+	mygo.App.SetMenu(appMenu(updater.AvailableVersion()))
+	// The menu is rebuilt when a check finds a version, so the item says which
+	// one is waiting; installing or skipping it leaves the item plain again.
+	updater.OnChange(func() { mygo.App.SetMenu(appMenu(updater.AvailableVersion())) })
 
 	mygo.App.WhenReady(func() {
 		if err := service.Startup(context.Background()); err != nil {
@@ -42,11 +45,18 @@ func main() {
 // for Updates…" after About. MyGo installs its default menu only when the app
 // sets none, so the one item the app adds means spelling the menu out; the rest
 // is the same roles, and they keep their shortcuts and their behavior.
-func appMenu() *mygo.Menu {
+//
+// available is the newer version the last check found, which the item shows as
+// a badge: the menu then says an update is waiting without opening its window.
+func appMenu(available string) *mygo.Menu {
+	update := updater.MenuItem()
+	if available != "" {
+		update.Badge = available
+	}
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
 			{Role: mygo.RoleAbout},
-			updater.MenuItem(),
+			update,
 			mygo.Separator(),
 			{Role: mygo.RoleServices},
 			mygo.Separator(),

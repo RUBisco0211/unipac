@@ -2,6 +2,7 @@ package settings
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
@@ -12,22 +13,67 @@ import (
 // The managers section has one category per manager the registry reported, and
 // the first of them is not showing when the page opens: the app's own settings
 // come first.
-func TestManagersComeFromTheRegistry(t *testing.T) {
-	tt := render(t, settingsFixture().Build, 1200, 900)
+// The managers section has one category per manager the registry reported; a
+// manager's page names its capabilities, and says when its executable is gone.
+func TestManagerPagesSayWhatTheRegistrySays(t *testing.T) {
+	capabilities := []string{
+		locales.CapabilityInstalled(), locales.CapabilityOutdated(), locales.CapabilityPackageInfo(),
+		locales.CapabilitySearch(), locales.CapabilityInstall(), locales.CapabilityUninstall(),
+		locales.CapabilityUpdate(), locales.CapabilityVersions(),
+	}
 
-	for _, want := range []string{"Homebrew", "NPM", "Cargo"} {
-		if !tt.HasText(want) {
-			t.Errorf("missing %q in %v", want, tt.Texts())
-		}
+	cases := []struct {
+		name   string
+		choose string
+		want   []string
+		absent []string
+		// ids are manager IDs, which belong to the backend and not the page.
+		ids []string
+	}{
+		{
+			"one category per manager",
+			"",
+			[]string{"Homebrew", "NPM", "Cargo"},
+			[]string{locales.SettingsManagerStatus()},
+			[]string{"brew", "cargo"},
+		},
+		{
+			"an available manager",
+			"Homebrew",
+			append([]string{locales.SettingsCapabilities()}, capabilities...),
+			[]string{locales.SettingsNotFound()},
+			nil,
+		},
+		{
+			"a manager whose executable is missing",
+			"Cargo",
+			[]string{locales.SettingsNotFound()},
+			[]string{locales.SettingsManagerAvailable()},
+			nil,
+		},
 	}
-	// Manager IDs belong to the backend, not the page.
-	for _, text := range tt.Texts() {
-		if text == "brew" || text == "cargo" {
-			t.Errorf("the page exposes a manager ID: %v", tt.Texts())
-		}
-	}
-	if tt.HasText(locales.SettingsManagerStatus()) {
-		t.Error("a manager's page is showing before one was chosen")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tt := render(t, settingsFixture().Build, 1200, 900)
+			if tc.choose != "" {
+				choose(t, tt, tc.choose)
+			}
+			for _, want := range tc.want {
+				if !tt.HasText(want) {
+					t.Errorf("missing %q in %v", want, tt.Texts())
+				}
+			}
+			for _, absent := range tc.absent {
+				if tt.HasText(absent) {
+					t.Errorf("%q is shown in %v", absent, tt.Texts())
+				}
+			}
+			for _, text := range tt.Texts() {
+				if slices.Contains(tc.ids, text) {
+					t.Errorf("the page exposes the manager ID %q: %v", text, tt.Texts())
+				}
+			}
+		})
 	}
 }
 
@@ -124,7 +170,8 @@ func TestManagerPageShowsTheVersion(t *testing.T) {
 		t.Errorf("NPM's version is missing: %v", tt.Texts())
 	}
 
-	// A manager that could not be probed shows a dash rather than a zero.
+	// A manager that could not be probed shows a dash rather than a zero, and
+	// only that one fact is a dash.
 	d := fixture()
 	d.Managers[0].Version = ""
 	tt = render(t, (&View{Data: d}).Build, 1200, 900)
@@ -132,26 +179,14 @@ func TestManagerPageShowsTheVersion(t *testing.T) {
 	if tt.HasText("4.6.1") {
 		t.Errorf("a version survived a rebuild without one: %v", tt.Texts())
 	}
-	if !tt.HasText("-") {
-		t.Errorf("a missing version shows nothing at all: %v", tt.Texts())
+	dashes := 0
+	for _, text := range tt.Texts() {
+		if text == "-" {
+			dashes++
+		}
 	}
-}
-
-// A manager that could not preflight says so on its own page, and is not called
-// available.
-func TestManagerPageSaysWhenTheExecutableIsMissing(t *testing.T) {
-	tt := render(t, settingsFixture().Build, 1200, 900)
-	choose(t, tt, "Homebrew")
-	if tt.HasText(locales.SettingsNotFound()) {
-		t.Fatalf("an available manager claims its executable is missing: %v", tt.Texts())
-	}
-
-	choose(t, tt, "Cargo")
-	if !tt.HasText(locales.SettingsNotFound()) {
-		t.Errorf("missing the not-found state on Cargo's page: %v", tt.Texts())
-	}
-	if tt.HasText(locales.SettingsManagerAvailable()) {
-		t.Errorf("a manager that cannot run is called available: %v", tt.Texts())
+	if dashes != 1 {
+		t.Errorf("the page draws %d dashes, want the missing version's alone: %v", dashes, tt.Texts())
 	}
 }
 
@@ -178,26 +213,6 @@ func TestManagerPageShowsItsPackageCount(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText(locales.SettingsPackageCount(2)) {
 		t.Errorf("the count did not follow the inventory: %v", tt.Texts())
-	}
-}
-
-// Every capability is named with a badge, so a gap is visible: the badge's tone
-// says which is which, and the list is the adapter guide's order.
-func TestManagerPageBadgesEveryCapability(t *testing.T) {
-	tt := render(t, settingsFixture().Build, 1200, 900)
-	choose(t, tt, "Homebrew")
-
-	if !tt.HasText(locales.SettingsCapabilities()) {
-		t.Errorf("the capabilities row is missing: %v", tt.Texts())
-	}
-	for _, name := range []string{
-		locales.CapabilityInstalled(), locales.CapabilityOutdated(), locales.CapabilityPackageInfo(),
-		locales.CapabilitySearch(), locales.CapabilityInstall(), locales.CapabilityUninstall(),
-		locales.CapabilityUpdate(), locales.CapabilityVersions(),
-	} {
-		if !tt.HasText(name) {
-			t.Errorf("capability %q is missing: %v", name, tt.Texts())
-		}
 	}
 }
 

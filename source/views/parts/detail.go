@@ -200,12 +200,13 @@ func linkRow(c *ui.Context, label, value string, loading bool, open func(string)
 			return
 		}
 		if open == nil {
-			components.Tooltip(c, components.Text(c, value).FontSize(12).SingleLine(), value)
+			components.Tooltip(c, components.Text(c, value).FontSize(12).SingleLine().TruncateStart(), value)
 			return
 		}
 		// A link is a text node: its visible words are its address, which is what
-		// a reader wants to see and what a screen reader reads.
-		link := components.Button(c, value, components.ButtonLink)
+		// a reader wants to see and what a screen reader reads. A path longer
+		// than the row keeps its end, where the name is.
+		link := components.Button(c, value, components.ButtonLink).SingleLine().TruncateStart()
 		if link.Clicked() {
 			open(value)
 		}

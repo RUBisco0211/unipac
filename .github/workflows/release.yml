@@ -48,10 +48,21 @@ jobs:
       - name: Vet
         run: go tool mygo vet .
 
+      # CGO is off here because that is how the app is built: a driver that
+      # starts needing cgo fails this step rather than the release.
       - name: Test
         env:
           CGO_ENABLED: 0
         run: go test ./...
+
+      # The race detector needs cgo, so it is a step of its own. It is not
+      # optional: the registry's settings-during-scan test and the task
+      # history's clear-during-finish test only check what they describe with
+      # the detector on; without it they pass on any interleaving.
+      - name: Test with the race detector
+        env:
+          CGO_ENABLED: 1
+        run: go test -race ./...
 
       # The build is ad hoc signed, so Gatekeeper asks before the first launch
       # of a copy installed from the disk image. Updates are unaffected: they
