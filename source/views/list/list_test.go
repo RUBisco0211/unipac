@@ -2,6 +2,7 @@ package list
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -635,5 +636,120 @@ func TestUninstallConfirmFollowsTheHoldingSetting(t *testing.T) {
 	}
 	if l.uninstallOpen {
 		t.Error("the dialog stayed open")
+	}
+}
+
+// The row's context menu offers what the row's buttons do, under the same
+// rules, so the pointer never has to cross the row to reach them.
+func TestPackageRowMenuOffersTheRowActions(t *testing.T) {
+	l := &View{Data: fixture(), AllowRemove: true}
+	tt := render(t, l.Build, 900, 500)
+
+	if err := tt.RightClick("ripgrep"); err != nil {
+		t.Fatalf("right click on a row: %v", err)
+	}
+	want := []string{
+		locales.PackagesMenuOpen(),
+		locales.PackagesMenuCopyName(),
+		"-",
+		locales.ActionsUpdate(),
+		locales.ActionsUninstall(),
+	}
+	if got := tt.Menu(); !slices.Equal(got, want) {
+		t.Fatalf("menu = %v, want %v", got, want)
+	}
+}
+
+func TestPackageRowMenuOpensThePage(t *testing.T) {
+	var opened string
+	l := &View{Data: fixture(), AllowRemove: true}
+	l.OnDetail = func(pkg manager.Package) { opened = pkg.Name }
+	tt := render(t, l.Build, 900, 500)
+
+	if err := tt.RightClick("ripgrep"); err != nil {
+		t.Fatalf("right click on a row: %v", err)
+	}
+	if err := tt.ChooseMenuItem(locales.PackagesMenuOpen()); err != nil {
+		t.Fatalf("choose %q: %v", locales.PackagesMenuOpen(), err)
+	}
+	if opened != "ripgrep" {
+		t.Fatalf("opened %q, want ripgrep", opened)
+	}
+}
+
+func TestPackageRowMenuCopiesTheName(t *testing.T) {
+	l := &View{Data: fixture(), AllowRemove: true}
+	tt := render(t, l.Build, 900, 500)
+
+	if err := tt.RightClick("ripgrep"); err != nil {
+		t.Fatalf("right click on a row: %v", err)
+	}
+	if err := tt.ChooseMenuItem(locales.PackagesMenuCopyName()); err != nil {
+		t.Fatalf("choose %q: %v", locales.PackagesMenuCopyName(), err)
+	}
+	if got := tt.Clipboard(); got != "ripgrep" {
+		t.Fatalf("clipboard = %q, want ripgrep", got)
+	}
+}
+
+func TestPackageRowMenuUpdatesOutdated(t *testing.T) {
+	var updated manager.Package
+	l := &View{Data: fixture(), AllowRemove: true}
+	l.OnUpdate = func(pkg manager.Package, _ flight.Origin) { updated = pkg }
+	tt := render(t, l.Build, 900, 500)
+
+	if err := tt.RightClick("typescript"); err != nil {
+		t.Fatalf("right click on a row: %v", err)
+	}
+	if err := tt.ChooseMenuItem(locales.ActionsUpdate()); err != nil {
+		t.Fatalf("choose %q: %v", locales.ActionsUpdate(), err)
+	}
+	if updated.Name != "typescript" {
+		t.Fatalf("updated %q, want typescript", updated.Name)
+	}
+}
+
+// A current package offers no update from the menu either: the item the buttons
+// disable is disabled here too.
+func TestPackageRowMenuKeepsDisabledActionsDisabled(t *testing.T) {
+	l := &View{Data: fixture(), AllowRemove: true}
+	tt := render(t, l.Build, 900, 500)
+
+	if err := tt.RightClick("ripgrep"); err != nil {
+		t.Fatalf("right click on a row: %v", err)
+	}
+	if len(tt.Menu()) == 0 {
+		t.Fatal("the menu did not open")
+	}
+	if err := tt.ChooseMenuItem(locales.ActionsUpdate()); err == nil {
+		t.Fatal("a disabled item was chosen")
+	}
+}
+
+// Coming back to a search field that already has a query selects it, so typing
+// replaces the old query instead of landing in the middle of it.
+func TestSearchFieldSelectsItsQueryOnReturn(t *testing.T) {
+	l := &View{Data: fixture()}
+	tt := render(t, l.Build, 900, 500)
+
+	if err := tt.Click(locales.PackagesSearchPlaceholder()); err != nil {
+		t.Fatalf("focus the search field: %v", err)
+	}
+	tt.Type("rip")
+	tt.Frame()
+	if l.query != "rip" {
+		t.Fatalf("query = %q after typing, want rip", l.query)
+	}
+
+	if err := tt.Click(locales.CommonRefresh()); err != nil {
+		t.Fatalf("leave the field: %v", err)
+	}
+	tt.Frame()
+	tt.ClickAt(170, 17)
+	tt.Frame()
+	tt.Type("x")
+	tt.Frame()
+	if l.query != "x" {
+		t.Fatalf("query = %q, want x: the old query was not selected", l.query)
 	}
 }

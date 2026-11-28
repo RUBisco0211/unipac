@@ -2487,3 +2487,35 @@ func SettingsHoldToConfirmToggle() string { return In(i18n.Locale()).SettingsHol
 func (msgs Messages) SettingsHoldToConfirmToggle() string {
 	return Catalog.Format(msgs.locale, "settingsHoldToConfirmToggle", nil)
 }
+
+// PackagesMenuOpen says "Open details"
+// in the language the app shows.
+func PackagesMenuOpen() string { return In(i18n.Locale()).PackagesMenuOpen() }
+
+// PackagesMenuOpen says "Open details"
+// in the language of msgs.
+func (msgs Messages) PackagesMenuOpen() string {
+	return Catalog.Format(msgs.locale, "packagesMenuOpen", nil)
+}
+
+// PackagesMenuCopyName says "Copy name"
+// in the language the app shows.
+func PackagesMenuCopyName() string { return In(i18n.Locale()).PackagesMenuCopyName() }
+
+// PackagesMenuCopyName says "Copy name"
+// in the language of msgs.
+func (msgs Messages) PackagesMenuCopyName() string {
+	return Catalog.Format(msgs.locale, "packagesMenuCopyName", nil)
+}
+
+// SettingsLanguageSystemNamed says "Follow system ({language})"
+// in the language the app shows.
+func SettingsLanguageSystemNamed(language string) string {
+	return In(i18n.Locale()).SettingsLanguageSystemNamed(language)
+}
+
+// SettingsLanguageSystemNamed says "Follow system ({language})"
+// in the language of msgs.
+func (msgs Messages) SettingsLanguageSystemNamed(language string) string {
+	return Catalog.Format(msgs.locale, "settingsLanguageSystemNamed", map[string]any{"language": language})
+}

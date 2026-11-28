@@ -51,8 +51,12 @@ type View struct {
 	// Page is the package page the table opens in a dialog.
 	Page parts.PackagePage
 
-	query    string
-	managers map[string]bool
+	query string
+	// queryFocus is the search box's handle and queryFocused the focus it had
+	// last build, so coming back to a query selects it for replacing.
+	queryFocus   ui.Handle
+	queryFocused bool
+	managers     map[string]bool
 	// managersOpen is the manager filter popover.
 	managersOpen bool
 	// managersSeen is the manager list version the filter was built for.
@@ -447,12 +451,13 @@ func (l *View) managerLabel() string {
 
 func (l *View) toolbar(c *ui.Context) {
 	ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.End).Gap(8).Children(func() {
-		components.TextBox(c, &l.query, components.TextBoxOptions{
+		box := components.TextBox(c, &l.query, components.TextBoxOptions{
 			LeadingIcon: lucide.Search(),
 		}).
 			Placeholder(locales.PackagesSearchPlaceholder()).
 			Label(locales.PackagesSearchPlaceholder()).
 			Width(340)
+		parts.SearchField(c, box, &l.queryFocus, &l.queryFocused, l.query != "")
 
 		l.managerSelect(c)
 
@@ -598,7 +603,13 @@ func (l *View) body(c *ui.Context) {
 		ui.Column(c).Fill().Padding(0, t.Space(2), 0, t.Space(2)).Children(func() {
 			components.TableVirtualized(c, &l.table, l.columns(), len(l.rows), func(row, col int) {
 				l.cell(c, row, col)
-			}).Fill()
+			}).
+				// The vertical indicator stays: it is what says how far down the
+				// list goes. The sideways one is noise here, since a column only
+				// overflows after the user widens it past the window, and the
+				// header scrolls with the rows so nothing is hidden.
+				ScrollbarAxes(false, true).
+				Fill()
 			// The table header only takes text, so the select-all control is
 			// laid over the first header cell, on the same padding the cells use.
 			ui.Row(c).Absolute().Top(0).Left(firstCellInset(t)).Height(t.Space(8)).
@@ -654,10 +665,11 @@ func (l *View) SetDetail(pkg manager.Package, detail manager.Detail, err error) 
 
 func (l *View) cell(c *ui.Context, row, col int) {
 	pkg := l.rows[row]
+	menu := func(m *ui.Menu) { l.rowMenu(c, m, pkg, row) }
 	switch col {
 	case 0:
 		checked := l.isChosen(pkg)
-		ui.Row(c).Children(func() {
+		ui.Row(c).PopoverMenu(menu).Children(func() {
 			box := components.Checkbox(c, &checked, "").Label(pkg.Name)
 			if box.Changed() {
 				l.choose(pkg, checked)
@@ -666,7 +678,47 @@ func (l *View) cell(c *ui.Context, row, col int) {
 	case l.actions:
 		l.rowActions(c, pkg)
 	default:
-		parts.Cell(c, pkg, col-1, l.Data.Name, inventory.MarkNone)
+		field := parts.Cell(c, pkg, col-1, l.Data.Name, inventory.MarkNone)
+		// The package's own field is where the pointer lands to read a row, so
+		// the row's actions hang off it, as they do off the checkbox that starts
+		// the row: a right click there offers what the buttons at the end of the
+		// row do, without crossing the row for them.
+		if col == packageColumn {
+			field.PopoverMenu(menu)
+		}
+	}
+}
+
+// packageColumn is the column of the package's own field: the select checkbox
+// comes before the shared fields.
+const packageColumn = 1
+
+// rowMenu is a package row's context menu. It offers the page the row opens and
+// the actions its buttons carry, under the same rules those buttons follow, so
+// a right click is never a way around a disabled control.
+func (l *View) rowMenu(c *ui.Context, m *ui.Menu, pkg manager.Package, row int) {
+	if m.Item(locales.PackagesMenuOpen()).Chosen() {
+		l.open(row)
+	}
+	if m.Item(locales.PackagesMenuCopyName()).Chosen() {
+		c.WriteClipboard(pkg.Name)
+	}
+	m.Separator()
+	caps := l.Data.Capabilities(pkg.Manager)
+	running := l.Data.Running(pkg)
+	canUpdate := pkg.Outdated && caps.Update && running == ""
+	if m.Item(locales.ActionsUpdate()).Disabled(!canUpdate).Chosen() && canUpdate && l.OnUpdate != nil {
+		// The flight starts at the tasks button's own target; a menu has no
+		// press point to fly from, and Origin zero leaves the icon out.
+		l.OnUpdate(pkg, flight.Origin{})
+	}
+	if !l.AllowRemove {
+		return
+	}
+	canRemove := caps.Uninstall && running == ""
+	if m.Item(locales.ActionsUninstall()).Disabled(!canRemove).Chosen() && canRemove {
+		l.uninstallTarget = pkg
+		l.uninstallOpen = true
 	}
 }
 

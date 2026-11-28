@@ -159,12 +159,15 @@ func SearchFields() []ui.TableColumn {
 var SearchFieldIndex = []int{0, 2, 3}
 
 // Cell renders field, indexing Fields. mark is what the page says about the
-// package beside its name, which only a search result has.
-func Cell(c *ui.Context, pkg manager.Package, field int, managerName func(string) string, mark inventory.Mark) {
+// package beside its name, which only a search result has. It returns the
+// element, so a page can hang what it alone offers off the same one, such as
+// its context menu; an unknown field builds nothing and returns an empty
+// element.
+func Cell(c *ui.Context, pkg manager.Package, field int, managerName func(string) string, mark inventory.Mark) ui.Element {
 	t := c.Theme()
 	switch field {
 	case 0:
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		return ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			components.Icon(c, lucide.Package).Size(16, 16).TextColor(t.TextMuted)
 			ui.Column(c).Gap(1).Children(func() {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
@@ -179,7 +182,7 @@ func Cell(c *ui.Context, pkg manager.Package, field int, managerName func(string
 			})
 		})
 	case 1:
-		VersionMark(c, pkg.Version)
+		return VersionMark(c, pkg.Version)
 	case 2:
 		latest := pkg.LatestVersion
 		if latest == "" {
@@ -189,7 +192,7 @@ func Cell(c *ui.Context, pkg manager.Package, field int, managerName func(string
 		if pkg.Outdated {
 			color = t.Accent
 		}
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+		return ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			components.Icon(c, lucide.GitBranch).Size(14, 14).TextColor(color)
 			version := OrDash(latest)
 			components.Tooltip(c, components.Text(c, version).SingleLine().TextColor(color), version)
@@ -197,6 +200,7 @@ func Cell(c *ui.Context, pkg manager.Package, field int, managerName func(string
 	case 3:
 		ManagerLabel(c, pkg.Manager, managerName(pkg.Manager))
 	}
+	return ui.Element{}
 }
 
 // VersionMark is a version with the tag that says what it is: a package's
@@ -323,4 +327,19 @@ func UnsupportedCapabilities(caps manager.Capabilities) string {
 		return ""
 	}
 	return locales.SettingsUnsupported(strings.Join(missing, locales.CommonListSeparator()))
+}
+
+// SearchField binds a page's search box and makes a field the user comes back
+// to select what is already in it, so typing replaces the old query instead of
+// landing in the middle of it. The page keeps the handle and the focus it saw
+// last build; the handle also lets the page select the query itself, as the
+// version picker does when it opens again.
+func SearchField(c *ui.Context, box ui.Element, focus *ui.Handle, wasFocused *bool, hasText bool) ui.Element {
+	box = box.Bind(focus)
+	focused := box.Focused()
+	if focused && !*wasFocused && hasText {
+		focus.SelectAll(c)
+	}
+	*wasFocused = focused
+	return box
 }

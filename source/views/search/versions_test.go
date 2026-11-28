@@ -433,3 +433,33 @@ func TestChosenVersionSurvivesAReopen(t *testing.T) {
 		t.Fatalf("chosen = %q, want the version the user picked", s.picker.chosen)
 	}
 }
+
+// The dialog opens with the keyboard in its query, and a query left over from
+// an earlier open is selected: typing again replaces it instead of appending.
+func TestVersionQueryTakesTheKeyboardAndKeepsItSelected(t *testing.T) {
+	s, rec := versionedPage(t)
+	tt := render(t, s.Build, 900, 500)
+
+	openPicker(t, s, tt)
+	if !tt.Focused(locales.VersionsSearch()) {
+		t.Fatalf("the query did not take the keyboard: %v", tt.Texts())
+	}
+	tt.Type("1.1")
+	tt.Frame()
+	if s.picker.query != "1.1" {
+		t.Fatalf("query = %q after typing, want 1.1", s.picker.query)
+	}
+
+	// Closing and opening again keeps the query, selected.
+	s.SetVersions(vite(), rec.seqs[0], []string{"1.0.0", "1.1.0"}, nil)
+	tt.Frame()
+	s.picker.open = false
+	s.openVersions(vite())
+	tt.Frame()
+
+	tt.Type("1.0")
+	tt.Frame()
+	if s.picker.query != "1.0" {
+		t.Fatalf("query = %q after reopening, want 1.0: the old query was not selected", s.picker.query)
+	}
+}

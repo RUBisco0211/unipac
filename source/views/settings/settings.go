@@ -673,8 +673,8 @@ func (s *View) languageAction(c *ui.Context) {
 	})
 	sel.Popup(func(panel ui.Element) {
 		item := sel.Item("")
-		item.Label(locales.SettingsLanguageSystem()).Children(func() {
-			components.Text(c, locales.SettingsLanguageSystem()).SingleLine()
+		item.Label(systemLanguageLabel(s.language)).Children(func() {
+			components.Text(c, systemLanguageLabel(s.language)).SingleLine()
 		})
 		for _, tag := range s.languages {
 			option := sel.Item(tag)
@@ -871,8 +871,9 @@ func (s *View) dataDirLink(c *ui.Context) {
 	}
 	path := s.about.DataDir
 	// The row shows the folder under ~, so the address has room; the tooltip and
-	// the click carry the whole of it.
-	link := components.Button(c, util.ShortPath(path), components.ButtonLink).SingleLine()
+	// the click carry the whole of it. A long address loses its start, not its
+	// end: the folder the app writes to is what the name has to keep in view.
+	link := components.Button(c, util.ShortPath(path), components.ButtonLink).SingleLine().TruncateStart()
 	components.Tooltip(c, link, locales.AboutOpen(locales.AboutDataDir()))
 	if link.Clicked() {
 		s.OnOpenPath(path)
@@ -1018,4 +1019,19 @@ func languageLabel(tag string) string {
 		return name
 	}
 	return tag
+}
+
+// systemLanguageLabel names the choice that follows the desktop. While the app
+// follows it, the language it shows is the desktop's answer, so the choice says
+// which language that is. With a language pinned the app cannot see what the
+// desktop would have chosen, and the choice stays plain rather than guess.
+func systemLanguageLabel(chosen string) string {
+	if chosen != "" {
+		return locales.SettingsLanguageSystem()
+	}
+	current := i18n.Locale()
+	if current == "" {
+		return locales.SettingsLanguageSystem()
+	}
+	return locales.SettingsLanguageSystemNamed(languageLabel(current))
 }

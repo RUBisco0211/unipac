@@ -874,6 +874,13 @@ built when the row's manager advertises `ListVersions`; every other manager's
 row installs the newest version with the one button it had, because there is
 nothing to choose and the reason is the manager, not the package.
 
+A row's context menu hangs off the checkbox cell and the package cell — both
+built here, both inside the row — so a right click anywhere the pointer reads a
+row opens the same items the row's buttons carry, under the same checks: an
+update that the button disables is disabled in the menu too. `parts.Cell`
+returns its element for this. The menu starts no flight, since a menu has no
+press point to fly from, and uninstall opens the same dialog and hold.
+
 Action availability is capability-driven, and the result is never a disappearing button: an unsupported action stays visible and disabled, with a tooltip naming the missing capability. A user must be able to tell "this manager cannot search" from "the app is broken".
 
 Uninstall opens a dialog whose confirm is a `HoldToConfirm` gesture, so removing a

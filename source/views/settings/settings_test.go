@@ -10,6 +10,7 @@ import (
 	"github.com/RUBisco0211/unipac/source/locales"
 	"github.com/RUBisco0211/unipac/source/views/internal/testui"
 	"github.com/RUBisco0211/unipac/source/views/inventory"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -714,5 +715,28 @@ func TestLinkRowsAnswerOnTheTrailingEdge(t *testing.T) {
 	got, want := link.X+link.W, value.X+value.W
 	if diff := got - want; diff > 2 || diff < -2 {
 		t.Errorf("the link ends at %.0f, the version at %.0f: the row's answers do not line up", got, want)
+	}
+}
+
+// The choice that follows the desktop names the language the app shows while it
+// follows it, and stays plain once a language is pinned: with a language pinned
+// the app has no way to see what the desktop would have chosen.
+func TestSystemLanguageLabel(t *testing.T) {
+	system := locales.SettingsLanguageSystem()
+
+	if got := systemLanguageLabel("en"); got != system {
+		t.Errorf("pinned: label = %q, want %q", got, system)
+	}
+
+	got := systemLanguageLabel("")
+	current := i18n.Locale()
+	if current == "" {
+		if got != system {
+			t.Errorf("no locale: label = %q, want %q", got, system)
+		}
+		return
+	}
+	if !strings.Contains(got, languageLabel(current)) {
+		t.Errorf("following: label = %q, want it to name %q", got, languageLabel(current))
 	}
 }

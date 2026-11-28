@@ -47,8 +47,12 @@ type View struct {
 	cursor    int
 	selection ui.Selection[any]
 
-	query       string
-	resultQuery string
+	query string
+	// queryFocus is the search box's handle and queryFocused the focus it had
+	// last build, so coming back to a query selects it for replacing.
+	queryFocus   ui.Handle
+	queryFocused bool
+	resultQuery  string
 	// activeQuery is the last query sent to the backend, including one still in
 	// flight. A manager change reruns this query, not the query that produced
 	// the visible results.
@@ -233,6 +237,7 @@ func (s *View) toolbar(c *ui.Context) {
 			Placeholder(locales.SearchField()).
 			Label(locales.SearchField()).
 			Width(340)
+		parts.SearchField(c, box, &s.queryFocus, &s.queryFocused, s.query != "")
 
 		s.managerSelect(c)
 
