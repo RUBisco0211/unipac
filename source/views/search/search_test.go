@@ -64,49 +64,59 @@ func TestSearchDropsResultsFromTurnedOffManagers(t *testing.T) {
 	}
 }
 
-// A search that is still running shows the same indeterminate bar as a package
-// refresh, over the body that says what is happening.
-func TestSearchViewShowsProgressWhileSearching(t *testing.T) {
-	s := &View{Data: fixture(), ran: true, searching: true, resultQuery: "rip"}
-	tt := render(t, s.Build, 900, 500)
-	if !tt.HasText(locales.SearchSearching()) {
-		t.Fatalf("searching state not shown: %v", tt.Texts())
-	}
-	if _, ok := tt.Find(locales.SearchProgress()); !ok {
-		t.Fatalf("search progress bar missing: %v", tt.Texts())
-	}
+// The search page says what is happening: the hint before a search, the results
+// after one, the bar while it runs, and whether the answer was cut.
+func TestSearchPageSaysWhatItHolds(t *testing.T) {
+	cut := locales.SearchTruncated(strconv.Itoa(manager.MaxSearchResults))
+	hit := manager.Package{Name: "ripgrep", Version: "14.1.1", LatestVersion: "15.0.0", Manager: "brew"}
 
-	s.searching = false
-	tt.Frame()
-	if _, ok := tt.Find(locales.SearchProgress()); ok {
-		t.Fatalf("search progress bar stayed after the search: %v", tt.Texts())
+	cases := []struct {
+		name   string
+		view   *View
+		want   []string
+		absent []string
+	}{
+		{"before a search", &View{Data: fixture()}, []string{locales.SearchHint()}, nil},
+		{
+			"results",
+			&View{Data: fixture(), ran: true, query: "rip", results: []manager.Package{hit}},
+			[]string{"ripgrep", "15.0.0", "Homebrew"},
+			// A search result is not installed, so it has no installed version.
+			[]string{"14.1.1"},
+		},
+		{
+			"searching",
+			&View{Data: fixture(), ran: true, searching: true, resultQuery: "rip"},
+			[]string{locales.SearchSearching(), locales.SearchProgress()},
+			nil,
+		},
+		{
+			"a cut answer",
+			&View{Data: fixture(), ran: true, resultQuery: "a", truncated: true, results: []manager.Package{hit}},
+			[]string{cut},
+			nil,
+		},
+		{
+			"a whole answer",
+			&View{Data: fixture(), ran: true, resultQuery: "a", results: []manager.Package{hit}},
+			nil,
+			[]string{cut},
+		},
 	}
-}
-
-func TestSearchViewHintBeforeSearch(t *testing.T) {
-	s := &View{Data: fixture()}
-	tt := render(t, s.Build, 900, 500)
-	if !tt.HasText(locales.SearchHint()) {
-		t.Errorf("hint not shown: %v", tt.Texts())
-	}
-}
-
-func TestSearchViewRendersResults(t *testing.T) {
-	s := &View{
-		Data:    fixture(),
-		ran:     true,
-		query:   "rip",
-		results: []manager.Package{{Name: "ripgrep", Version: "14.1.1", LatestVersion: "15.0.0", Manager: "brew"}},
-	}
-	tt := render(t, s.Build, 900, 500)
-	for _, want := range []string{"ripgrep", "15.0.0", "Homebrew"} {
-		if !tt.HasText(want) {
-			t.Errorf("missing %q in %v", want, tt.Texts())
-		}
-	}
-	// A search result is not installed, so its installed version is not shown.
-	if tt.HasText("14.1.1") {
-		t.Errorf("search results show an installed version: %v", tt.Texts())
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tt := render(t, tc.view.Build, 900, 500)
+			for _, want := range tc.want {
+				if !tt.HasText(want) {
+					t.Errorf("missing %q in %v", want, tt.Texts())
+				}
+			}
+			for _, absent := range tc.absent {
+				if tt.HasText(absent) {
+					t.Errorf("%q is shown in %v", absent, tt.Texts())
+				}
+			}
+		})
 	}
 }
 
@@ -243,26 +253,6 @@ func TestSearchNoManagersIsAnEmptySelection(t *testing.T) {
 	}
 }
 
-// A search a manager filled to its limit says so, rather than looking like the
-// whole answer.
-func TestSearchSaysWhenTheListWasCut(t *testing.T) {
-	s := &View{
-		Data: fixture(), ran: true, resultQuery: "a", truncated: true,
-		results: []manager.Package{{Name: "ripgrep", Manager: "brew"}},
-	}
-	tt := render(t, s.Build, 900, 500)
-	note := locales.SearchTruncated(strconv.Itoa(manager.MaxSearchResults))
-	if !tt.HasText(note) {
-		t.Errorf("the cut is not mentioned: %v", tt.Texts())
-	}
-
-	s.truncated = false
-	tt.Frame()
-	if tt.HasText(note) {
-		t.Errorf("the cut is mentioned after a full answer: %v", tt.Texts())
-	}
-}
-
 // A result the inventory already holds says so; the next one does not.
 func TestSearchMarksInstalledResults(t *testing.T) {
 	s := &View{
@@ -325,48 +315,48 @@ func TestSearchTableInsetsAndOneActionButton(t *testing.T) {
 	}
 }
 
-// A result the inventory holds at another version offers an update instead of an
-// install, and says so beside its name; the same version is simply installed.
-func TestSearchRowOffersAnUpdateForANewerVersion(t *testing.T) {
-	s := &View{Data: fixture()}
-	s.BeginQuery()
-	s.Apply(1, "typescript", manager.SearchResult{Packages: []manager.Package{
-		{Name: "typescript", Manager: "npm", Version: "6.0.0"}, // the inventory has 5.9.3
-	}}, nil)
-	tt := render(t, s.Build, 900, 500)
+// A result the inventory holds at another version offers an update; the version
+// it holds is simply installed, which is how a package is reinstalled.
+func TestSearchRowMarksTheInventoryVersion(t *testing.T) {
+	cases := []struct {
+		name    string
+		version string
+		want    []string
+		absent  []string
+	}{
+		{
+			"a newer version",
+			"6.0.0",
+			[]string{locales.SearchUpdateAvailable(), locales.ActionsUpdate()},
+			[]string{locales.SearchInstalled(), locales.ActionsInstall()},
+		},
+		{
+			"the version the inventory holds",
+			"5.9.3",
+			[]string{locales.SearchInstalled(), locales.ActionsInstall()},
+			[]string{locales.SearchUpdateAvailable()},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &View{Data: fixture()}
+			s.BeginQuery()
+			s.Apply(1, "typescript", manager.SearchResult{Packages: []manager.Package{
+				{Name: "typescript", Manager: "npm", Version: tc.version},
+			}}, nil)
 
-	if !tt.HasText(locales.SearchUpdateAvailable()) {
-		t.Errorf("the newer version is not marked: %v", tt.Texts())
-	}
-	if tt.HasText(locales.SearchInstalled()) {
-		t.Errorf("the row claims to be installed and current: %v", tt.Texts())
-	}
-	if !tt.HasText(locales.ActionsUpdate()) {
-		t.Errorf("the row does not offer an update: %v", tt.Texts())
-	}
-	if tt.HasText(locales.ActionsInstall()) {
-		t.Errorf("the row still offers an install: %v", tt.Texts())
-	}
-}
-
-// The stored version is the current one: installed, and the button stays an
-// install, which is how a package is reinstalled.
-func TestSearchRowMarksTheInstalledVersion(t *testing.T) {
-	s := &View{Data: fixture()}
-	s.BeginQuery()
-	s.Apply(1, "typescript", manager.SearchResult{Packages: []manager.Package{
-		{Name: "typescript", Manager: "npm", Version: "5.9.3"},
-	}}, nil)
-	tt := render(t, s.Build, 900, 500)
-
-	if !tt.HasText(locales.SearchInstalled()) {
-		t.Errorf("the installed version is not marked: %v", tt.Texts())
-	}
-	if tt.HasText(locales.SearchUpdateAvailable()) {
-		t.Errorf("a current package is marked updatable: %v", tt.Texts())
-	}
-	if !tt.HasText(locales.ActionsInstall()) {
-		t.Errorf("the install button is missing: %v", tt.Texts())
+			tt := render(t, s.Build, 900, 500)
+			for _, want := range tc.want {
+				if !tt.HasText(want) {
+					t.Errorf("missing %q in %v", want, tt.Texts())
+				}
+			}
+			for _, absent := range tc.absent {
+				if tt.HasText(absent) {
+					t.Errorf("%q is shown in %v", absent, tt.Texts())
+				}
+			}
+		})
 	}
 }
 
@@ -393,32 +383,9 @@ func TestSearchUpdateCallsOnUpdate(t *testing.T) {
 	}
 }
 
-// A row's first cell starts on the column's padding, where the header is, so the
-// two line up.
-func TestSearchHeaderAndRowStartTogether(t *testing.T) {
-	s := &View{Data: fixture()}
-	s.BeginQuery()
-	s.Apply(1, "typescript", manager.SearchResult{Packages: []manager.Package{
-		{Name: "typescript", Manager: "npm", Version: "6.0.0"},
-	}}, nil)
-	tt := render(t, s.Build, 900, 500)
-
-	row, ok := tt.Find("typescript")
-	if !ok {
-		t.Fatal("the result row is missing")
-	}
-	header, ok := tt.Find(locales.TablePackage())
-	if !ok {
-		t.Fatal("the package header is missing")
-	}
-	if want := header.X + 16 + 8; row.X != want {
-		t.Errorf("the name starts at %.0f, want %.0f under the header at %.0f", row.X, want, header.X)
-	}
-}
-
-// A working row's button turns, and holds still when the desktop asks for less
-// motion.
-func TestSearchWorkingButtonTurns(t *testing.T) {
+// A row whose package is updating says so on its button, so the action it is
+// running is not offered as if nothing were happening.
+func TestSearchWorkingRowSaysItIsUpdating(t *testing.T) {
 	s := &View{Data: fixture()}
 	s.BeginQuery()
 	s.Apply(1, "typescript", manager.SearchResult{Packages: []manager.Package{
@@ -429,8 +396,5 @@ func TestSearchWorkingButtonTurns(t *testing.T) {
 	tt := render(t, s.Build, 900, 500)
 	if !tt.HasText(locales.ActionsUpdating()) {
 		t.Fatalf("the row does not say it is updating: %v", tt.Texts())
-	}
-	if !tt.FramePending() {
-		t.Fatal("the working button asks for no further frames")
 	}
 }

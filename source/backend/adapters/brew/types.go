@@ -14,8 +14,10 @@ type jsonOutput struct {
 
 // brewFormulaInfo represents a formula entry in `brew info --json=v2` output
 type brewFormulaInfo struct {
-	Name     string `json:"name"`
-	Desc     string `json:"description,omitempty"`
+	Name string `json:"name"`
+	// `brew info --json=v2` names a formula's summary "desc"; "description" is
+	// the old `brew search --json` key, which read as empty on every hit.
+	Desc     string `json:"desc"`
 	Versions struct {
 		Stable string `json:"stable,omitempty"`
 	} `json:"versions,omitempty"`

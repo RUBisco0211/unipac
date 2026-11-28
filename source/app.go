@@ -45,6 +45,10 @@ type App struct {
 	// change; see SetUpdateListener.
 	updateMu       sync.Mutex
 	updateListener func(autoCheck, autoDownload bool)
+	// action runs one package's operation. It is nil in the app, which means the
+	// registry's; a test sets it to exercise the batch's scheduling and messages
+	// without a package manager on the machine.
+	action func(ctx context.Context, kind tasks.Kind, pkg manager.Package, opt manager.ActionOptions) (manager.ActionResult, error)
 }
 
 // App is the only implementation of the port the views declare. The build fails
@@ -735,7 +739,7 @@ func (a *App) runPackageTask(kind tasks.Kind, pkg manager.Package, opt manager.A
 	if !task.Start() {
 		return manager.ErrorResult(tasks.CancelledMessage), nil
 	}
-	result, err := a.runRegistryAction(task.Context(), kind, pkg, opt)
+	result, err := a.runAction(task.Context(), kind, pkg, opt)
 	if task.Cancelled() {
 		return manager.ErrorResult(tasks.CancelledMessage), nil
 	}
@@ -791,7 +795,7 @@ func (a *App) runPackageBatch(kind tasks.Kind, pkgs []manager.Package, opt manag
 					mu.Unlock()
 					continue
 				}
-				result, runErr := a.runRegistryAction(job.task.Context(), kind, job.pkg, opt)
+				result, runErr := a.runAction(job.task.Context(), kind, job.pkg, opt)
 				release()
 				if job.task.Cancelled() {
 					mu.Lock()
@@ -831,6 +835,15 @@ func (a *App) runPackageBatch(kind tasks.Kind, pkgs []manager.Package, opt manag
 	default:
 		return manager.SuccessResult(""), nil
 	}
+}
+
+// runAction is the operation one task runs: the registry's, unless the app was
+// given another.
+func (a *App) runAction(ctx context.Context, kind tasks.Kind, pkg manager.Package, opt manager.ActionOptions) (manager.ActionResult, error) {
+	if a.action != nil {
+		return a.action(ctx, kind, pkg, opt)
+	}
+	return a.runRegistryAction(ctx, kind, pkg, opt)
 }
 
 // runRegistryAction calls the registry for one task. Every call carries exactly

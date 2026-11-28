@@ -1,7 +1,11 @@
 package npm
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
@@ -73,5 +77,83 @@ func TestParseVersions(t *testing.T) {
 
 	if _, err := parseVersions([]byte("npm error E404")); err == nil {
 		t.Error("an error page parsed as a version list")
+	}
+}
+
+// An install names the version it was asked for; a search result's own version
+// is used when the caller named none, and a bare name only when there is
+// nothing else.
+func TestNpmPackageSpecsNameTheVersion(t *testing.T) {
+	chosen := npmPackageSpecs([]manager.Package{{Name: "bun"}}, manager.ActionOptions{Version: "1.2.0"})
+	if want := []string{"bun@1.2.0"}; !slices.Equal(chosen, want) {
+		t.Errorf("chosen version = %v", chosen)
+	}
+
+	found := npmPackageSpecs([]manager.Package{{Name: "bun", Version: "1.1.0"}}, manager.ActionOptions{})
+	if want := []string{"bun@1.1.0"}; !slices.Equal(found, want) {
+		t.Errorf("search result = %v", found)
+	}
+
+	installed := npmPackageSpecs([]manager.Package{{Name: "bun", Version: "1.1.0", Installed: true}}, manager.ActionOptions{})
+	if want := []string{"bun"}; !slices.Equal(installed, want) {
+		t.Errorf("installed package = %v, want a bare name", installed)
+	}
+}
+
+// fakeTool is the adapter pointed at a script that records its arguments and
+// then runs body, so a test reads what the adapter asked npm to do.
+func fakeTool(t *testing.T, body string) (*Adapter, string) {
+	t.Helper()
+	dir := t.TempDir()
+	calls := filepath.Join(dir, "calls")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + calls + "'\n" + body + "\n"
+	path := filepath.Join(dir, "npm")
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return &Adapter{ctx: context.Background(), info: &manager.Info{
+		ID: "npm", Name: "NPM", ExecName: "npm", ExecPath: path,
+	}}, calls
+}
+
+// The actions go to the global tree, an update installs the version it chose
+// rather than running `npm update`, and removing names the packages.
+func TestActionsUseTheGlobalTree(t *testing.T) {
+	a, calls := fakeTool(t, "")
+
+	if result, err := a.Install([]manager.Package{{Name: "bun", Version: "1.4.4"}}, manager.ActionOptions{}); err != nil || !result.Success {
+		t.Fatalf("install = %+v, %v", result, err)
+	}
+	if result, err := a.Update([]manager.Package{{Name: "typescript", LatestVersion: "6.0.0"}}, manager.ActionOptions{}); err != nil || !result.Success {
+		t.Fatalf("update = %+v, %v", result, err)
+	}
+	if result, err := a.Uninstall([]manager.Package{{Name: "@quasar/cli"}}, manager.ActionOptions{}); err != nil || !result.Success {
+		t.Fatalf("uninstall = %+v, %v", result, err)
+	}
+
+	want := []string{
+		"install -g bun@1.4.4",
+		"install -g typescript@6.0.0",
+		"uninstall -g @quasar/cli",
+	}
+	data, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatalf("read the calls: %v", err)
+	}
+	if got := strings.Split(strings.TrimSpace(string(data)), "\n"); !slices.Equal(got, want) {
+		t.Errorf("calls = %v, want %v", got, want)
+	}
+}
+
+// A failing action is a result whose message is npm's own words: the task ends
+// failed, and the console has something to show.
+func TestFailedActionKeepsNpmsWords(t *testing.T) {
+	a, _ := fakeTool(t, `echo "npm error 404 Not Found - GET https://registry.npmjs.org/nope"; exit 1`)
+	result, err := a.Install([]manager.Package{{Name: "nope"}}, manager.ActionOptions{})
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	if result.Success || !strings.Contains(result.Message, "404 Not Found") {
+		t.Fatalf("result = %+v, want npm's message", result)
 	}
 }

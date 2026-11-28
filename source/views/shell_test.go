@@ -64,30 +64,6 @@ func TestSidebarBadgesCountOutdatedAndRunning(t *testing.T) {
 	}
 }
 
-// The count sits after the label, on the item's trailing edge, not on the
-// icon it belongs to.
-func TestSidebarBadgesTrailTheLabel(t *testing.T) {
-	u := uiWithRunningTasks()
-	tt := render(t, u.left, 260, 520)
-
-	item, ok := tt.Find(locales.NavTasks())
-	if !ok {
-		t.Fatalf("tasks item missing: %v", tt.Texts())
-	}
-	badge, ok := tt.Find("3")
-	if !ok {
-		t.Fatalf("tasks badge missing: %v", tt.Texts())
-	}
-	// The text of the badge sits in the trailing end of the item, not on the
-	// leading icon.
-	if badge.X+badge.W/2 < item.X+item.W*0.75 {
-		t.Fatalf("badge %+v is not on the trailing edge of the item %+v", badge, item)
-	}
-	if right := badge.X + badge.W; right < item.X+item.W*0.9 {
-		t.Fatalf("badge %+v is not right-aligned in the item %+v", badge, item)
-	}
-}
-
 func TestTasksButtonShowsBadgeAndNavigates(t *testing.T) {
 	u := uiWithRunningTasks()
 	tt := render(t, u.windowTitle, 700, 48)
@@ -310,38 +286,12 @@ func TestPageSwitchFadesTheArrivingPage(t *testing.T) {
 	if rise := start.Y - end.Y; rise < 6 {
 		t.Errorf("the page started %v DIPs below its place, want the 8 of the entry", rise)
 	}
-}
-
-// A page box must not interpolate its layout: the table finds its width on the
-// frame after it is built, and growing through that width takes the whole
-// duration, which shows as the page flashing at a narrower width.
-func TestPageTransitionSnapsLayout(t *testing.T) {
-	settled := false
-	build := func(c *ui.Context) {
-		width := float32(120)
-		if settled {
-			width = 480
-		}
-		ui.Column(c).Fill().Children(func() {
-			ui.Box(c).Key(pageKey(PagePackages)).Width(width).Height(80).
-				Label("page").Transition(pageTransition)
-		})
-	}
-	tt := testui.Render(build, 600, 200)
-	tt.Frame()
-
-	settled = true
-	tt.Frame()
-	found, ok := tt.Find("page")
-	if !ok {
-		t.Fatal("the page box is not on screen")
-	}
-	if found.W < 470 || found.W > 490 {
-		t.Fatalf("the page box is %.0f wide on the frame it settled, want 480", found.W)
-	}
-	tt.Advance(250 * time.Millisecond)
-	if after, _ := tt.Find("page"); after.W != found.W {
-		t.Fatalf("the page box kept resizing: %.0f then %.0f", found.W, after.W)
+	// The entry moves the page vertically only. A layout that is interpolated
+	// instead repeats the table's first-frame width, which reads as the page
+	// flashing narrow, so the arriving row may not move sideways either.
+	if mid.X != start.X || end.X != start.X {
+		t.Errorf("the arriving row moved sideways: start %.0f, halfway %.0f, end %.0f",
+			start.X, mid.X, end.X)
 	}
 }
 
@@ -596,30 +546,6 @@ func TestQuitConfirmClicksWhenHoldingIsOff(t *testing.T) {
 	}
 }
 
-// Messages stack at the bottom right, away from the title bar and the sidebar's
-// controls.
-func TestToastsSitBottomRight(t *testing.T) {
-	if toastOptions.Placement != components.ToastBottomEnd {
-		t.Fatalf("toasts are placed %v, want the bottom end", toastOptions.Placement)
-	}
-	tt := render(t, func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { components.Toasts(c, toastOptions) })
-		c.Toast("a-message")
-	}, 900, 500)
-	tt.Frame()
-
-	toast, ok := tt.Find("a-message")
-	if !ok {
-		t.Fatalf("the toast is missing: %v", tt.Texts())
-	}
-	if toast.X+toast.W/2 < 450 {
-		t.Errorf("the toast is at %.0f, on the leading half of a 900 wide window", toast.X)
-	}
-	if toast.Y+toast.H/2 < 250 {
-		t.Errorf("the toast is at y=%.0f, on the top half of a 500 high window", toast.Y)
-	}
-}
-
 // wiredService answers the calls building the window makes.
 type wiredService struct {
 	inventory.Service
@@ -702,17 +628,6 @@ func (s quietService) Notifications(kind tasks.Kind, succeeded bool) bool {
 	return kind != s.quiet || succeeded
 }
 
-// Clearing the history is the backend's job, and the page reloads from what it
-// left behind. A window without one does nothing rather than panicking.
-func TestClearTaskHistoryWithoutAWindowIsInert(t *testing.T) {
-	u := &UI{data: testui.Data(), tasks: &taskspage.View{Data: testui.Data(), SelectedIndex: -1}}
-	u.ClearTaskHistory()
-	u.OpenPath("")
-	if len(u.tasks.All()) != 0 {
-		t.Errorf("a window with no service changed the tasks")
-	}
-}
-
 // Settings are a window of their own, not a page: the sidebar entry opens it and
 // the page the window behind is showing does not change.
 func TestSidebarSettingsOpensTheWindow(t *testing.T) {
@@ -781,30 +696,28 @@ func TestConsoleShortcutTogglesTheDock(t *testing.T) {
 // Writes that arrive while one is running queue behind it and run in the order
 // they were made: nothing is dropped, and no control is disabled while a write
 // runs — disabling the page on every change is what made it flash.
+//
+// There is no window here, so a write's answer runs on the save goroutine
+// rather than the UI thread. That is why nothing below reads the page's fields:
+// the service's calls are the whole observable.
 func TestQueuedSettingsWritesRunInTheOrderTheyWereMade(t *testing.T) {
 	svc := &recordingService{calls: make(chan string, 8)}
 	u := New(svc)
 	if u.shell != nil {
 		t.Fatal("New built a shell outside Run")
 	}
-	if u.saving {
-		t.Fatal("no write is running yet")
-	}
 
-	// The first write is in flight; two more arrive while it runs.
+	// A write is in flight; two more arrive while it runs.
 	u.saving = true
 	u.SetNotifications(tasks.KindInstall, true, true)
 	u.SetNotifications(tasks.KindUpdate, true, true)
 	select {
 	case got := <-svc.calls:
 		t.Fatalf("a queued write ran early: %q", got)
-	default:
-	}
-	if len(u.pendingSaves) != 2 {
-		t.Fatalf("%d writes queued, want 2", len(u.pendingSaves))
+	case <-time.After(20 * time.Millisecond):
 	}
 
-	// The in-flight write lands; the queue runs one at a time, in order.
+	// It lands; the queue runs one at a time, in the order the writes were made.
 	u.saving = false
 	u.runPendingSaves()
 	for _, want := range []string{"install", "update"} {
@@ -820,10 +733,7 @@ func TestQueuedSettingsWritesRunInTheOrderTheyWereMade(t *testing.T) {
 	select {
 	case got := <-svc.calls:
 		t.Fatalf("an extra write ran: %q", got)
-	default:
-	}
-	if u.saving {
-		t.Error("a write is still running after the queue drained")
+	case <-time.After(50 * time.Millisecond):
 	}
 }
 

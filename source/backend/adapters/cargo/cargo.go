@@ -101,7 +101,9 @@ func (a Adapter) ListVersions(pkg manager.Package) ([]string, error) {
 }
 
 var (
-	cargoInstalledLine = regexp.MustCompile(`^(\S+)\s+v([^:]+):$`)
+	// A local install prints the source after the version, in parentheses:
+	// "my-tool v0.1.0 (/Users/me/src/my-tool):". Only the version is the version.
+	cargoInstalledLine = regexp.MustCompile(`^(\S+)\s+v(\S+?)(?:\s+\(.*\))?:$`)
 	cargoSearchLine    = regexp.MustCompile(`^([^=\s]+)\s*=\s*"([^"]+)"\s*(?:#\s*(.*))?$`)
 )
 

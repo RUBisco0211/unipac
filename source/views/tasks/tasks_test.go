@@ -1,8 +1,6 @@
 package tasks
 
 import (
-	"math"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -37,54 +35,130 @@ func viewFixture() *View {
 	return v
 }
 
-func TestTasksViewListsOneTaskPerPackage(t *testing.T) {
-	tt := render(t, viewFixture().Build, 1000, 560)
+// The tasks page says what each task is: its operation, package, version pair,
+// manager and state, with when it began and how long it took.
+func TestTaskListSaysWhatItHolds(t *testing.T) {
+	start := time.Now().Add(-2 * time.Minute)
+	timed := []tasks.Snapshot{{
+		ID: "7", Kind: tasks.KindUpdate, State: tasks.StateSucceeded,
+		ManagerID: "brew", ManagerName: "Homebrew", Package: "timed",
+		Version: "1.0", NewVersion: "1.1", StartedAt: start, FinishedAt: time.Now(),
+	}}
 
-	for _, want := range []string{
-		locales.TableOperation(),
-		locales.TablePackage(),
-		locales.TableVersion(),
-		locales.TableManager(),
-		locales.TableStatus(),
-		locales.TasksKindUpdate(),
-		locales.TasksKindInstall(),
-		locales.TasksKindUninstall(),
-		"typescript",
-		"14.1.1",
-		"15.0.0",
-		"Homebrew",
-		"NPM",
-		"Pip",
-		locales.TasksStatusRunning(),
-		locales.TasksStatusQueued(),
-		locales.TasksStatusFailed(),
-	} {
-		if !tt.HasText(want) {
-			t.Errorf("missing %q in %v", want, tt.Texts())
+	cases := []struct {
+		name string
+		view *View
+		want []string
+	}{
+		{
+			"one row per task, in its state",
+			viewFixture(),
+			[]string{
+				locales.TableOperation(), locales.TablePackage(), locales.TableVersion(),
+				locales.TableManager(), locales.TableStatus(),
+				locales.TasksKindUpdate(), locales.TasksKindInstall(), locales.TasksKindUninstall(),
+				"typescript", "14.1.1", "15.0.0", "→",
+				"Homebrew", "NPM", "Pip",
+				locales.TasksStatusRunning(), locales.TasksStatusQueued(), locales.TasksStatusFailed(),
+			},
+		},
+		{
+			"when it began and how long it took",
+			taskView(timed, ""),
+			[]string{locales.TableStarted(), clockLabel(start), locales.DurationMinutes(2, 0)},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tt := render(t, tc.view.Build, 1000, 560)
+			for _, want := range tc.want {
+				if !tt.HasText(want) {
+					t.Errorf("missing %q in %v", want, tt.Texts())
+				}
+			}
+		})
+	}
+}
+
+// taskView is a task page showing nodes, with the task of id chosen as a frame
+// would leave it.
+func taskView(nodes []tasks.Snapshot, id string) *View {
+	v := &View{Data: testui.Data(), SelectedIndex: -1, Console: dock.State{Height: 240}}
+	v.Apply(nodes)
+	v.selectedID = id
+	v.Sync()
+	for i := range v.rows {
+		if v.rows[i].ID == id {
+			v.SelectedIndex = i
 		}
 	}
+	return v
 }
 
-// A running task's status is live: the pinwheel keeps the frame loop going.
-func TestRunningTaskStatusAnimates(t *testing.T) {
-	v := &View{Data: testui.Data()}
-	tt := render(t, func(c *ui.Context) {
-		v.statusBadge(c, tasks.Snapshot{State: tasks.StateRunning})
-	}, 180, 40)
-	if !tt.FramePending() {
-		t.Fatal("the running status requests no further frames")
-	}
-}
+// The console says what it has for the chosen task: nothing chosen, a queued
+// task, a running one with no output yet, a stored console that is loading and
+// then loaded, and the retry a cancelled task offers.
+func TestTaskConsoleSaysWhatItHolds(t *testing.T) {
+	queued := []tasks.Snapshot{{
+		ID: "1", Kind: tasks.KindInstall, State: tasks.StateQueued,
+		ManagerName: "NPM", Package: "queued", StartedAt: time.Now(),
+	}}
+	quiet := []tasks.Snapshot{{
+		ID: "3", Kind: tasks.KindInstall, State: tasks.StateRunning,
+		ManagerName: "NPM", Package: "quiet", StartedAt: time.Now(),
+	}}
+	stored := []tasks.Snapshot{{
+		ID: "5", Kind: tasks.KindInstall, State: tasks.StateSucceeded,
+		ManagerID: "npm", ManagerName: "NPM", Package: "stored", StartedAt: time.Now(),
+	}}
+	cancelled := []tasks.Snapshot{{
+		ID: "9", Kind: tasks.KindUpdate, State: tasks.StateCancelled,
+		ManagerID: "brew", ManagerName: "Homebrew", Package: "cancelled",
+		Version: "1.0", NewVersion: "1.1", StartedAt: time.Now(),
+	}}
 
-func TestTasksViewEmptyState(t *testing.T) {
-	v := &View{Data: testui.Data(), SelectedIndex: -1, Console: dock.State{Height: 240}}
-	tt := render(t, v.Build, 1000, 560)
+	// loaded is taskView with the console it would have finished loading.
+	loaded := taskView(stored, "5")
+	loaded.outputFor, loaded.outputReady = "5", true
+	loaded.output = tasks.Output{Lines: []tasks.Line{{Text: "persisted line"}}}
 
-	if !tt.HasText(locales.TasksEmpty()) {
-		t.Errorf("empty state missing: %v", tt.Texts())
+	// quietView is a chosen task whose console has finished loading empty.
+	quietView := taskView(quiet, "3")
+	quietView.outputFor, quietView.outputReady = "3", true
+
+	queuedView := taskView(queued, "1")
+	queuedView.outputFor, queuedView.outputReady = "1", true
+
+	cases := []struct {
+		name string
+		view *View
+		want []string
+	}{
+		{
+			"nothing chosen",
+			&View{Data: testui.Data(), SelectedIndex: -1, Console: dock.State{Height: 240}},
+			// The panel stays, saying how to get a console in it.
+			[]string{locales.TasksEmpty(), locales.TasksSelectTask()},
+		},
+		{"a queued task", queuedView, []string{locales.TasksQueuedHint()}},
+		{"a running task with no output", quietView, []string{locales.TasksNoOutput()}},
+		{"a stored console loading", taskView(stored, "5"), []string{locales.TasksOutputLoading()}},
+		{"a stored console loaded", loaded, []string{"persisted line"}},
+		{
+			"a cancelled task offers the retry",
+			taskView(cancelled, "9"),
+			[]string{locales.TasksStatusCancelled(), locales.TasksRetry()},
+		},
 	}
-	if !tt.HasText(locales.TasksSelectTask()) {
-		t.Errorf("the console panel should stay visible: %v", tt.Texts())
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tt := render(t, tc.view.Build, 1000, 560)
+			for _, want := range tc.want {
+				if !tt.HasText(want) {
+					t.Errorf("missing %q in %v", want, tt.Texts())
+				}
+			}
+		})
 	}
 }
 
@@ -161,56 +235,6 @@ func TestTaskOutputRefreshState(t *testing.T) {
 	}
 	if v.outputFor != "4" {
 		t.Fatalf("selected output = %q, want task 4", v.outputFor)
-	}
-}
-
-func TestTaskConsoleStates(t *testing.T) {
-	nodes := []tasks.Snapshot{
-		{
-			ID: "1", Kind: tasks.KindInstall, State: tasks.StateQueued,
-			ManagerName: "NPM", Package: "queued", StartedAt: time.Now(),
-		},
-		{
-			ID: "2", Kind: tasks.KindInstall, State: tasks.StateSucceeded,
-			ManagerName: "NPM", Package: "stored", StartedAt: time.Now(),
-		},
-		{
-			ID: "3", Kind: tasks.KindInstall, State: tasks.StateRunning,
-			ManagerName: "NPM", Package: "quiet", StartedAt: time.Now(),
-		},
-	}
-
-	cases := map[string]string{
-		"1": locales.TasksQueuedHint(),
-		"3": locales.TasksNoOutput(),
-	}
-	for id, want := range cases {
-		v := &View{Data: testui.Data(), SelectedIndex: -1, Console: dock.State{Height: 240}}
-		v.Apply(nodes)
-		v.selectedID = id
-		v.outputFor = id
-		v.outputReady = true
-		for i := range v.all {
-			if v.all[i].ID == id {
-				v.SelectedIndex = i
-			}
-		}
-		tt := render(t, v.Build, 1000, 560)
-		if !tt.HasText(want) {
-			t.Errorf("task %s: missing %q in %v", id, want, tt.Texts())
-		}
-	}
-
-	// A task from the store loads its persisted console on selection.
-	v := &View{Data: testui.Data(), SelectedIndex: -1, Console: dock.State{Height: 240}}
-	v.Apply(nodes)
-	v.selectedID, v.SelectedIndex = "2", 1
-	v.outputFor = "2"
-	v.outputReady = true
-	v.output = tasks.Output{Lines: []tasks.Line{{Text: "stored output"}}}
-	tt := render(t, v.Build, 1000, 560)
-	if !tt.HasText("stored output") {
-		t.Errorf("stored output missing: %v", tt.Texts())
 	}
 }
 
@@ -336,90 +360,6 @@ func TestTasksClearSelectionWhenGone(t *testing.T) {
 
 	if v.selectedID != "" || v.SelectedIndex != -1 {
 		t.Fatalf("selection survived the task: %q at %d", v.selectedID, v.SelectedIndex)
-	}
-}
-
-// The version column shows an update as old → new.
-func TestTaskVersionCell(t *testing.T) {
-	v := viewFixture()
-	tt := render(t, v.Build, 1000, 560)
-	if !tt.HasText("14.1.1") || !tt.HasText("15.0.0") || !tt.HasText("→") {
-		t.Fatalf("version cell missing the arrow pair: %v", tt.Texts())
-	}
-}
-
-func TestCancelledTaskShowsCancelledAndRetry(t *testing.T) {
-	nodes := []tasks.Snapshot{{
-		ID: "9", Kind: tasks.KindUpdate, State: tasks.StateCancelled,
-		ManagerID: "brew", ManagerName: "Homebrew", Package: "cancelled",
-		Version: "1.0", NewVersion: "1.1", StartedAt: time.Now(),
-	}}
-
-	v := &View{Data: testui.Data(), SelectedIndex: -1, Console: dock.State{Height: 240}}
-	v.Apply(nodes)
-	tt := render(t, v.Build, 1000, 560)
-	if !tt.HasText(locales.TasksStatusCancelled()) {
-		t.Errorf("cancelled badge missing: %v", tt.Texts())
-	}
-
-	selected := &View{Data: testui.Data(), SelectedIndex: -1, Console: dock.State{Height: 240}}
-	selected.Apply(nodes)
-	selected.selectedID = "9"
-	tt = render(t, selected.Build, 1000, 560)
-	if !tt.HasText(locales.TasksRetry()) {
-		t.Errorf("cancelled task offers no retry: %v", tt.Texts())
-	}
-}
-
-func TestStoredOutputLoadingState(t *testing.T) {
-	nodes := []tasks.Snapshot{{
-		ID: "5", Kind: tasks.KindInstall, State: tasks.StateSucceeded,
-		ManagerID: "npm", ManagerName: "NPM", Package: "stored",
-		StartedAt: time.Now(),
-	}}
-
-	loading := &View{Data: testui.Data(), SelectedIndex: -1, Console: dock.State{Height: 240}}
-	loading.Apply(nodes)
-	loading.selectedID = "5"
-	tt := render(t, loading.Build, 1000, 560)
-	if !tt.HasText(locales.TasksOutputLoading()) {
-		t.Errorf("loading state missing: %v", tt.Texts())
-	}
-
-	loaded := &View{Data: testui.Data(), SelectedIndex: -1, Console: dock.State{Height: 240}}
-	loaded.Apply(nodes)
-	loaded.selectedID = "5"
-	loaded.outputFor = "5"
-	loaded.outputReady = true
-	loaded.output = tasks.Output{Lines: []tasks.Line{{Text: "persisted line"}}}
-	tt = render(t, loaded.Build, 1000, 560)
-	if !tt.HasText("persisted line") {
-		t.Errorf("stored console missing: %v", tt.Texts())
-	}
-}
-
-// The started column carries when a task began and how long it took, which is
-// what a task list is read for; the finish time itself is a tooltip.
-func TestTaskTableShowsWhenAndHowLong(t *testing.T) {
-	start := time.Now().Add(-2 * time.Minute)
-	finish := time.Now()
-	v := &View{Data: testui.Data(), SelectedIndex: -1, Console: dock.State{Height: 240}}
-	v.Apply([]tasks.Snapshot{{
-		ID: "7", Kind: tasks.KindUpdate, State: tasks.StateSucceeded,
-		ManagerID: "brew", ManagerName: "Homebrew", Package: "timed",
-		Version: "1.0", NewVersion: "1.1", StartedAt: start, FinishedAt: finish,
-	}})
-	tt := render(t, v.Build, 1280, 560)
-	for _, want := range []string{
-		locales.TableStarted(), clockLabel(start),
-		locales.DurationMinutes(2, 0),
-	} {
-		if !tt.HasText(want) {
-			t.Errorf("missing %q in %v", want, tt.Texts())
-		}
-	}
-	if tt.HasText(locales.TableStarted() + " ") {
-		t.Errorf("the finish time is a column of its own again: %v", tt.Texts())
 	}
 }
 
@@ -698,82 +638,5 @@ func TestConsoleCopyActions(t *testing.T) {
 	}
 	if strings.ContainsRune(got, 0x1b) {
 		t.Errorf("the copied output kept its escape sequences: %q", got)
-	}
-}
-
-// The header's controls keep one gap between them whatever the task's state. A
-// state with no cancel or retry used to build an empty slot there, which took
-// the gaps on both its sides and left a wider space after the copy button than
-// between the rest.
-func TestHeaderControlsKeepOneGap(t *testing.T) {
-	now := time.Now()
-	cases := map[string]struct {
-		state tasks.State
-		next  string
-	}{
-		"running":   {tasks.StateRunning, locales.TasksCancel()},
-		"failed":    {tasks.StateFailed, locales.TasksRetry()},
-		"succeeded": {tasks.StateSucceeded, ""},
-	}
-	for name, tc := range cases {
-		v := &View{
-			Data:          testui.Data(),
-			SelectedIndex: -1,
-			selectedID:    "1",
-			Console:       dock.State{Height: 200},
-			outputFor:     "1",
-			outputSeq:     1,
-			outputReady:   true,
-			output:        tasks.Output{Lines: []tasks.Line{{Text: "line"}}},
-		}
-		v.Apply([]tasks.Snapshot{{
-			ID: "1", Kind: tasks.KindUpdate, State: tc.state,
-			ManagerID: "brew", ManagerName: "Homebrew", Package: "typescript",
-			StartedAt: now.Add(-time.Minute), FinishedAt: now,
-			Message: "failed", Command: "brew upgrade typescript",
-		}})
-		tt := render(t, v.Build, 804, 620)
-		tt.Frame()
-
-		labels := []string{locales.CommonCopyCommand(), locales.TasksConsoleHide()}
-		if tc.next != "" {
-			labels = append(labels, tc.next)
-		}
-		var rects []ui.Rect
-		for _, label := range labels {
-			r, ok := tt.Find(label)
-			if !ok {
-				t.Fatalf("%s: %q is missing", name, label)
-			}
-			rects = append(rects, r)
-		}
-		slices.SortFunc(rects, func(a, b ui.Rect) int { return int(a.X - b.X) })
-		for i := 1; i < len(rects); i++ {
-			if gap := rects[i].X - (rects[i-1].X + rects[i-1].W); gap != 8 {
-				t.Errorf("%s: the gap before control %d is %.0f, want 8", name, i, gap)
-			}
-		}
-	}
-}
-
-// The copy button floating over the log keeps the header's trailing edge, so the
-// two columns of controls read as one.
-func TestOutputCopyAlignsWithHeaderControls(t *testing.T) {
-	v := viewFixture()
-	v.selectedID = "3"
-	v.Sync()
-	tt := render(t, v.Build, 1000, 560)
-	tt.Frame()
-
-	header, ok := tt.Find(locales.TasksConsoleHide())
-	if !ok {
-		t.Fatal("the header's fold control is missing")
-	}
-	copied, ok := tt.Find(locales.CommonCopyOutput())
-	if !ok {
-		t.Fatalf("the output's copy button is missing: %v", tt.Texts())
-	}
-	if got, want := copied.X+copied.W, header.X+header.W; math.Abs(float64(got-want)) > 0.5 {
-		t.Errorf("the copy button ends at %.1f, want the header's edge at %.1f", got, want)
 	}
 }

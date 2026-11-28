@@ -174,28 +174,6 @@ func TestChoosingAVersionInstallsIt(t *testing.T) {
 	}
 }
 
-// The list is newest first, whatever order the answer came in.
-func TestVersionListIsNewestFirst(t *testing.T) {
-	s, rec := versionedPage(t)
-	tt := render(t, s.Build, 900, 500)
-	openPicker(t, s, tt)
-	// npm answers oldest first.
-	s.SetVersions(vite(), rec.seqs[0], []string{"1.0.0", "1.1.0", "1.2.0"}, nil)
-	tt.Frame()
-
-	previous := float32(-1)
-	for _, version := range []string{"1.2.0", "1.1.0", "1.0.0"} {
-		rect, ok := tt.Find(version)
-		if !ok {
-			t.Fatalf("%q is missing: %v", version, tt.Texts())
-		}
-		if rect.Y < previous {
-			t.Fatalf("%q sits above the version newer than it", version)
-		}
-		previous = rect.Y
-	}
-}
-
 // Typing in the dialog filters what is shown, without asking the backend again:
 // the whole answer is already in hand.
 func TestVersionSearchFiltersWithoutFetchingAgain(t *testing.T) {

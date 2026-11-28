@@ -1,8 +1,10 @@
 package uiassets
 
 import (
+	"context"
 	"testing"
 
+	"github.com/RUBisco0211/unipac/source/backend/adapters"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -37,11 +39,12 @@ func TestManagerLogoWithoutAFile(t *testing.T) {
 	}
 }
 
-// The managers this build registers all have marks. The list is by hand and
-// must track backend/adapters/index.go — a new adapter without a file here
-// fails this test, which is the guard against a tab silently losing its mark.
+// Every manager this build registers has a mark, taken from the registry rather
+// than a list written here: a new adapter without a file fails this test, which
+// is the guard against a tab silently losing its mark.
 func TestEveryRegisteredManagerHasAMark(t *testing.T) {
-	for _, id := range []string{"brew", "bun", "npm", "pip", "pipx", "cargo", "uv-tool"} {
+	for _, constructor := range adapters.GetAdapterConstructors() {
+		id := constructor(context.Background()).Info().ID
 		if ManagerLogo(id) == nil {
 			t.Errorf("manager %q has no mark", id)
 		}
