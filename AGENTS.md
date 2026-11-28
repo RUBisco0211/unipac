@@ -63,6 +63,11 @@ Load both before writing or reviewing UI code.
   a version's section is that release's notes, which `mygo build` reads and the
   update window shows. Write it in the change that bumps `version` and tags it, so
   a version without one cannot be built for release.
+- `README.md` and `CHANGELOG.md` are read by users: the README by someone
+  deciding whether to install, the changelog by an installed copy in the update
+  window. Neither says what a user cannot see or act on — no toolkit or
+  dependency versions, CI, tests, file and field names, release steps, or how a
+  fix was found. A fix is one line saying what now works.
 - All user-visible text goes through the catalogs in `locales/`.
 - Tests live in the package they test. Use `package foo_test` when the test only
   touches exported API; do not add a cross-package test directory.
