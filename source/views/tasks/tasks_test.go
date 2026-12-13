@@ -7,31 +7,43 @@ import (
 
 	"github.com/RUBisco0211/unipac/source/backend/tasks"
 	"github.com/RUBisco0211/unipac/source/locales"
-	"github.com/RUBisco0211/unipac/source/views/dock"
 	"github.com/RUBisco0211/unipac/source/views/flight"
 	"github.com/RUBisco0211/unipac/source/views/internal/testui"
 	"github.com/egoist/mygo/ui"
 )
 
-func render(t *testing.T, build func(*ui.Context), w, h int) *ui.Tester {
+// render builds a headless window over the page and settles it: a test ends
+// with the three ways a retained view goes wrong checked.
+func render(t *testing.T, build func(), w, h float32) *ui.Tester {
 	t.Helper()
-	return testui.Render(build, w, h)
+	tt := testui.Render(build, w, h)
+	t.Cleanup(func() { testui.Settle(t, tt) })
+	return tt
 }
 
+// viewFixture is the page with every task, its console for task 3 loaded and no
+// task chosen: a test that clicks a row sees the console at once.
 func viewFixture() *View {
-	v := &View{
-		Data:          testui.Data(),
-		SelectedIndex: -1,
-		Console:       dock.State{Height: 240},
-		outputFor:     "3",
-		outputSeq:     2,
-		outputReady:   true,
-		output: tasks.Output{Lines: []tasks.Line{
+	v := &View{Data: testui.Data()}
+	v.Apply(testui.Tasks())
+	request, _ := v.BeginOutput("3", 2)
+	v.FinishOutput("3", request, tasks.Output{
+		Lines: []tasks.Line{
 			{Text: "\x1b[32m==>\x1b[0m Upgrading typescript"},
 			{Text: "==> Pouring typescript"},
-		}},
-	}
-	v.Apply(testui.Tasks())
+		},
+		Seq: 2,
+	})
+	return v
+}
+
+// taskView is a task page showing nodes, with the task of id chosen and its
+// console open, as a frame would leave it.
+func taskView(nodes []tasks.Snapshot, id string) *View {
+	v := &View{Data: testui.Data()}
+	v.Apply(nodes)
+	v.chosen.Set(id)
+	v.Console.Expand()
 	return v
 }
 
@@ -80,21 +92,6 @@ func TestTaskListSaysWhatItHolds(t *testing.T) {
 	}
 }
 
-// taskView is a task page showing nodes, with the task of id chosen as a frame
-// would leave it.
-func taskView(nodes []tasks.Snapshot, id string) *View {
-	v := &View{Data: testui.Data(), SelectedIndex: -1, Console: dock.State{Height: 240}}
-	v.Apply(nodes)
-	v.selectedID = id
-	v.Sync()
-	for i := range v.rows {
-		if v.rows[i].ID == id {
-			v.SelectedIndex = i
-		}
-	}
-	return v
-}
-
 // The console says what it has for the chosen task: nothing chosen, a queued
 // task, a running one with no output yet, a stored console that is loading and
 // then loaded, and the retry a cancelled task offers.
@@ -119,15 +116,17 @@ func TestTaskConsoleSaysWhatItHolds(t *testing.T) {
 
 	// loaded is taskView with the console it would have finished loading.
 	loaded := taskView(stored, "5")
-	loaded.outputFor, loaded.outputReady = "5", true
-	loaded.output = tasks.Output{Lines: []tasks.Line{{Text: "persisted line"}}}
+	request, _ := loaded.BeginOutput("5", 0)
+	loaded.FinishOutput("5", request, tasks.Output{
+		Lines: []tasks.Line{{Text: "persisted line"}},
+	})
 
 	// quietView is a chosen task whose console has finished loading empty.
 	quietView := taskView(quiet, "3")
-	quietView.outputFor, quietView.outputReady = "3", true
+	request, _ = quietView.BeginOutput("3", 0)
+	quietView.FinishOutput("3", request, tasks.Output{})
 
 	queuedView := taskView(queued, "1")
-	queuedView.outputFor, queuedView.outputReady = "1", true
 
 	cases := []struct {
 		name string
@@ -136,7 +135,7 @@ func TestTaskConsoleSaysWhatItHolds(t *testing.T) {
 	}{
 		{
 			"nothing chosen",
-			&View{Data: testui.Data(), SelectedIndex: -1, Console: dock.State{Height: 240}},
+			&View{Data: testui.Data()},
 			// The panel stays, saying how to get a console in it.
 			[]string{locales.TasksEmpty(), locales.TasksSelectTask()},
 		},
@@ -153,6 +152,7 @@ func TestTaskConsoleSaysWhatItHolds(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			tt := render(t, tc.view.Build, 1000, 560)
+			tt.Advance(300 * time.Millisecond)
 			for _, want := range tc.want {
 				if !tt.HasText(want) {
 					t.Errorf("missing %q in %v", want, tt.Texts())
@@ -173,10 +173,10 @@ func TestTaskClickOpensConsole(t *testing.T) {
 	if err := tt.Click("typescript"); err != nil {
 		t.Fatalf("click: %v", err)
 	}
-	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
 
-	if v.selectedID != "3" {
-		t.Fatalf("selected %q, want task 3", v.selectedID)
+	if got := v.chosen.Peek(); got != "3" {
+		t.Fatalf("selected %q, want task 3", got)
 	}
 	for _, want := range []string{
 		"==> Upgrading typescript",
@@ -210,8 +210,8 @@ func TestTaskOutputRefreshState(t *testing.T) {
 	if !fetch {
 		t.Fatal("a newer sequence did not start a refresh")
 	}
-	if !v.outputReady || len(v.output.Lines) != 1 || v.output.Lines[0].Text != "first" {
-		t.Fatalf("the displayed console was cleared while refreshing: %+v", v.output)
+	if !v.outputReady || len(v.lines.Peek()) != 1 || v.lines.Peek()[0].Text != "first" {
+		t.Fatalf("the displayed console was cleared while refreshing: %+v", v.lines.Peek())
 	}
 
 	// Output arrives during the fetch: fold it into the next request.
@@ -243,13 +243,8 @@ func TestTaskRetry(t *testing.T) {
 	v := viewFixture()
 	var got tasks.Snapshot
 	v.OnRetry = func(task tasks.Snapshot, _ flight.Origin) { got = task }
-	v.selectedID, v.SelectedIndex = "1", -1
-	v.Sync()
-	for i := range v.rows {
-		if v.rows[i].ID == "1" {
-			v.SelectedIndex = i
-		}
-	}
+	v.chosen.Set("1")
+	v.Console.Expand()
 
 	tt := render(t, v.Build, 1000, 560)
 	if err := tt.Click(locales.TasksRetry()); err != nil {
@@ -262,7 +257,8 @@ func TestTaskRetry(t *testing.T) {
 
 	busy := viewFixture()
 	busy.Data.Active = map[string]string{"pip:requests": "remove"}
-	busy.selectedID = "1"
+	busy.chosen.Set("1")
+	busy.Console.Expand()
 	busy.OnRetry = func(task tasks.Snapshot, _ flight.Origin) { got = task }
 	got = tasks.Snapshot{}
 	tt = render(t, busy.Build, 1000, 560)
@@ -275,13 +271,13 @@ func TestTaskRetry(t *testing.T) {
 	}
 }
 
-// A running task can be cancelled from its row and from the console panel.
+// A running task can be cancelled from its console header.
 func TestTaskCancel(t *testing.T) {
 	v := viewFixture()
 	var got tasks.Snapshot
 	v.OnCancel = func(task tasks.Snapshot) { got = task }
-	v.selectedID = "3"
-	v.Sync()
+	v.chosen.Set("3")
+	v.Console.Expand()
 
 	tt := render(t, v.Build, 1000, 560)
 	if err := tt.Click(locales.TasksCancel()); err != nil {
@@ -295,17 +291,17 @@ func TestTaskCancel(t *testing.T) {
 
 func TestTaskFilters(t *testing.T) {
 	v := viewFixture()
-	v.query = "typescript"
-	v.Sync()
-	if len(v.rows) != 1 || v.rows[0].ID != "3" {
-		t.Fatalf("query rows = %+v", v.rows)
+	v.query.Set("typescript")
+	rows := v.filtered()
+	if len(rows) != 1 || rows[0].ID != "3" {
+		t.Fatalf("query rows = %+v", rows)
 	}
 
-	v.query = ""
+	v.query.Set("")
 	v.opFilter = map[tasks.Kind]bool{tasks.KindInstall: true}
-	v.Sync()
-	if len(v.rows) != 1 || v.rows[0].ID != "2" {
-		t.Fatalf("operation rows = %+v", v.rows)
+	rows = v.filtered()
+	if len(rows) != 1 || rows[0].ID != "2" {
+		t.Fatalf("operation rows = %+v", rows)
 	}
 
 	v.opFilter = map[tasks.Kind]bool{
@@ -313,15 +309,14 @@ func TestTaskFilters(t *testing.T) {
 	}
 	v.managerAll = false
 	v.managerFilter = map[string]bool{"pip": true}
-	v.Sync()
-	if len(v.rows) != 1 || v.rows[0].ID != "1" {
-		t.Fatalf("manager rows = %+v", v.rows)
+	rows = v.filtered()
+	if len(rows) != 1 || rows[0].ID != "1" {
+		t.Fatalf("manager rows = %+v", rows)
 	}
 
-	v.query = "nothing"
-	v.Sync()
-	if len(v.rows) != 0 {
-		t.Fatalf("combined filters kept %+v", v.rows)
+	v.query.Set("nothing")
+	if rows = v.filtered(); len(rows) != 0 {
+		t.Fatalf("combined filters kept %+v", rows)
 	}
 	tt := render(t, v.Build, 1000, 560)
 	if !tt.HasText(locales.TasksNoMatch()) {
@@ -332,34 +327,33 @@ func TestTaskFilters(t *testing.T) {
 // A reload keeps the chosen task even when a new running task moves the rows.
 func TestTasksReloadKeepsSelection(t *testing.T) {
 	v := viewFixture()
-	v.selectedID = "1"
-	v.Sync()
+	v.chosen.Set("1")
 
 	next := append([]tasks.Snapshot{{
 		ID: "4", Kind: tasks.KindInstall, State: tasks.StateRunning,
 		ManagerName: "Cargo", Package: "ripgrep", StartedAt: time.Now(),
 	}}, testui.Tasks()...)
 	v.Apply(next)
-	v.Sync()
 
-	if v.selectedID != "1" {
-		t.Fatalf("selection = %q, want task 1", v.selectedID)
+	if v.chosen.Peek() != "1" {
+		t.Fatalf("selection = %q, want task 1", v.chosen.Peek())
 	}
-	if v.rows[v.SelectedIndex].ID != "1" {
-		t.Fatalf("selected row = %+v", v.rows[v.SelectedIndex])
+	if task, ok := v.Selected(); !ok || task.ID != "1" {
+		t.Fatalf("selected task = %+v", task)
 	}
 }
 
 func TestTasksClearSelectionWhenGone(t *testing.T) {
 	v := viewFixture()
-	v.selectedID = "1"
-	v.Sync()
+	v.chosen.Set("1")
 
 	v.Apply(testui.Tasks()[:1])
-	v.Sync()
 
-	if v.selectedID != "" || v.SelectedIndex != -1 {
-		t.Fatalf("selection survived the task: %q at %d", v.selectedID, v.SelectedIndex)
+	if got := v.chosen.Peek(); got != "" {
+		t.Fatalf("selection survived the task: %q", got)
+	}
+	if _, ok := v.Selected(); ok {
+		t.Fatal("the page still shows a console")
 	}
 }
 
@@ -379,8 +373,9 @@ func TestTaskFilterMultiSelect(t *testing.T) {
 		t.Fatalf("uncheck uninstall: %v", err)
 	}
 	tt.Frame()
-	if len(ops.rows) != 1 || ops.rows[0].Kind != tasks.KindInstall {
-		t.Fatalf("operation multi-select rows = %+v", ops.rows)
+	rows := ops.filtered()
+	if len(rows) != 1 || rows[0].Kind != tasks.KindInstall {
+		t.Fatalf("operation multi-select rows = %+v", rows)
 	}
 
 	managers := viewFixture()
@@ -397,8 +392,9 @@ func TestTaskFilterMultiSelect(t *testing.T) {
 		t.Fatalf("uncheck Pip: %v", err)
 	}
 	tt.Frame()
-	if len(managers.rows) != 1 || managers.rows[0].ID != "3" {
-		t.Fatalf("manager multi-select rows = %+v", managers.rows)
+	rows = managers.filtered()
+	if len(rows) != 1 || rows[0].ID != "3" {
+		t.Fatalf("manager multi-select rows = %+v", rows)
 	}
 }
 
@@ -406,12 +402,10 @@ func TestTaskFilterMultiSelect(t *testing.T) {
 // counts say what each status would show under the other filters.
 func TestTaskStatusFilter(t *testing.T) {
 	v := viewFixture()
-	v.ensureFilters()
 	v.statusFilter = map[tasks.State]bool{tasks.StateFailed: true}
-	v.Sync()
-
-	if len(v.rows) != 1 || v.rows[0].ID != "1" {
-		t.Fatalf("rows = %+v, want only the failed task", v.rows)
+	rows := v.filtered()
+	if len(rows) != 1 || rows[0].ID != "1" {
+		t.Fatalf("rows = %+v, want only the failed task", rows)
 	}
 
 	counts, total := v.statusCounts()
@@ -436,17 +430,46 @@ func TestTaskStatusFilter(t *testing.T) {
 // Revealing a task drops the filters that could hide it, status included.
 func TestRevealClearsTheStatusFilter(t *testing.T) {
 	v := viewFixture()
-	v.ensureFilters()
 	v.statusFilter = map[tasks.State]bool{tasks.StateFailed: true}
 	if !v.Reveal("3") {
 		t.Fatal("task 3 was not found")
 	}
-	v.Sync()
 	if !v.allStatusesSelected() {
 		t.Errorf("status filter survived a reveal: %v", v.statusFilter)
 	}
-	if len(v.rows) != len(v.all) {
-		t.Errorf("rows = %d of %d, want every task shown", len(v.rows), len(v.all))
+	if rows, all := v.filtered(), v.All(); len(rows) != len(all) {
+		t.Errorf("rows = %d of %d, want every task shown", len(rows), len(all))
+	}
+}
+
+// A filter that hides the chosen task takes its console with it, since the
+// header would otherwise name a task the table no longer shows.
+func TestFilterHidesTheConsole(t *testing.T) {
+	v := viewFixture()
+	tt := render(t, v.Build, 1000, 560)
+	if err := tt.Click("typescript"); err != nil {
+		t.Fatalf("click: %v", err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	if v.Console.Closed() {
+		t.Fatal("choosing a task left the console folded")
+	}
+
+	if err := tt.Click(locales.TasksAllOperations()); err != nil {
+		t.Fatalf("open operations: %v", err)
+	}
+	tt.Frame()
+	// Task 3 is the only update, so unchecking updates hides the chosen task.
+	if err := tt.Click(locales.TasksKindUpdate() + " (1)"); err != nil {
+		t.Fatalf("uncheck update: %v", err)
+	}
+	tt.Frame()
+
+	if got := v.chosen.Peek(); got != "" {
+		t.Errorf("the chosen task survived its filter: %q", got)
+	}
+	if !v.Console.Closed() {
+		t.Error("the console of a hidden task stayed open")
 	}
 }
 
@@ -466,7 +489,7 @@ func TestTaskVersionHasATooltip(t *testing.T) {
 			before++
 		}
 	}
-	tt.Move(target.X+target.W/2, target.Y+target.H/2)
+	tt.MoveTo(ui.Point{X: target.X + target.W/2, Y: target.Y + target.H/2})
 	tt.Advance(time.Second)
 	tt.Frame()
 	after := 0
@@ -485,11 +508,11 @@ func TestTaskVersionHasATooltip(t *testing.T) {
 // naming the task whose console is folded.
 func TestConsoleChevronFoldsTheBody(t *testing.T) {
 	v := viewFixture()
-	v.selectedID = "3"
-	v.Sync()
+	v.chosen.Set("3")
+	v.Console.Expand()
 
 	dockView := render(t, v.Build, 1000, 560)
-	dockView.Frame()
+	dockView.Advance(300 * time.Millisecond)
 	const line = "==> Upgrading typescript"
 	if !dockView.HasText(line) {
 		t.Fatalf("the console is not there to fold: %v", dockView.Texts())
@@ -499,7 +522,7 @@ func TestConsoleChevronFoldsTheBody(t *testing.T) {
 		t.Fatalf("click: %v", err)
 	}
 	dockView.Frame()
-	if !dockView.FramePending() {
+	if !dockView.FrameRequested() {
 		t.Error("folding the console started no animation")
 	}
 	for range 40 {
@@ -509,7 +532,7 @@ func TestConsoleChevronFoldsTheBody(t *testing.T) {
 	if dockView.HasText(line) {
 		t.Errorf("the console's body is still shown: %v", dockView.Texts())
 	}
-	if !dockView.HasText(taskTitle(v.all[0])) {
+	if task, ok := v.TaskByID("3"); !ok || !dockView.HasText(taskTitle(task)) {
 		t.Errorf("the folded dock dropped the task's name: %v", dockView.Texts())
 	}
 
@@ -530,21 +553,25 @@ func TestConsoleChevronFoldsTheBody(t *testing.T) {
 // it, but leaves a dock the user folded folded: the header still names the task.
 func TestChoosingATaskOpensTheConsole(t *testing.T) {
 	v := viewFixture()
-	v.Sync()
-	v.SelectedIndex = 1
-	v.choose()
-	if v.Console.Closed {
+	tt := render(t, v.Build, 1000, 560)
+
+	if err := tt.Click("typescript"); err != nil {
+		t.Fatalf("click: %v", err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	if v.Console.Closed() {
 		t.Error("choosing a task left the console folded")
 	}
 
 	v.ToggleConsole()
-	if !v.Console.Closed {
+	if !v.Console.Closed() {
 		t.Fatal("the toggle did not fold the console")
 	}
-	v.Sync()
-	v.SelectedIndex = 0
-	v.choose()
-	if !v.Console.Closed {
+	if err := tt.Click("eslint"); err != nil {
+		t.Fatalf("click: %v", err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	if !v.Console.Closed() {
 		t.Error("choosing a task undid the user's fold")
 	}
 
@@ -553,34 +580,28 @@ func TestChoosingATaskOpensTheConsole(t *testing.T) {
 	if !v.Reveal("3") {
 		t.Fatal("task 3 is missing")
 	}
-	if v.Console.Closed {
+	if v.Console.Closed() {
 		t.Error("revealing a task left the console folded")
 	}
 }
 
 func TestSelectAcrossLines(t *testing.T) {
-	v := &View{
-		Data:          nil,
-		SelectedIndex: 0,
-		selectedID:    "1",
-		Console:       dock.State{Height: 260},
-		outputFor:     "1",
-		outputSeq:     1,
-		outputReady:   true,
-		output: tasks.Output{Lines: []tasks.Line{
-			{Text: "first line of output"},
-			{Text: "second line of output"},
-			{Text: "third line of output"},
-		}},
-	}
+	v := &View{Data: nil}
 	v.Apply([]tasks.Snapshot{{
 		ID: "1", Kind: tasks.KindInstall, State: tasks.StateSucceeded,
 		ManagerID: "npm", ManagerName: "NPM", Package: "demo", StartedAt: time.Now(),
 	}})
-	v.Sync()
+	v.chosen.Set("1")
+	v.Console.Expand()
+	request, _ := v.BeginOutput("1", 1)
+	v.FinishOutput("1", request, tasks.Output{Lines: []tasks.Line{
+		{Text: "first line of output"},
+		{Text: "second line of output"},
+		{Text: "third line of output"},
+	}, Seq: 1})
 
 	tt := render(t, v.Build, 800, 600)
-	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
 
 	a, ok := tt.Find("first line of output")
 	if !ok {
@@ -593,10 +614,12 @@ func TestSelectAcrossLines(t *testing.T) {
 	// Drag from the start of the first line into the third. The line's box is the
 	// log's whole width, but the floating copy button covers its top-right
 	// corner, so the drag ends on the text rather than at the far edge.
-	tt.Move(a.X+2, a.Y+a.H/2)
-	tt.Press(a.X+2, a.Y+a.H/2)
-	tt.Move(b.X+200, b.Y+b.H/2)
-	tt.Release(b.X+200, b.Y+b.H/2)
+	from := ui.Point{X: a.X + 2, Y: a.Y + a.H/2}
+	to := ui.Point{X: b.X + 200, Y: b.Y + b.H/2}
+	tt.MoveTo(from)
+	tt.Press(from, 0)
+	tt.MoveTo(to)
+	tt.Release(to)
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyC)
 	tt.Frame()
@@ -614,11 +637,11 @@ func TestSelectAcrossLines(t *testing.T) {
 // terminal's escape sequences, which are noise in whatever it is pasted into.
 func TestConsoleCopyActions(t *testing.T) {
 	v := viewFixture()
-	v.selectedID = "3"
-	v.Sync()
+	v.chosen.Set("3")
+	v.Console.Expand()
 
 	tt := render(t, v.Build, 1000, 560)
-	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
 	if err := tt.Click(locales.CommonCopyCommand()); err != nil {
 		t.Fatalf("copy command: %v", err)
 	}

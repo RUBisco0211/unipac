@@ -422,12 +422,15 @@ it opens, and the dialog is modal, so the table is read again by closing it. Its
 panel is one selection scope: the summary wraps over several lines and a drag
 takes all of them, so what a manager says about a package can be copied out.
 
-On the installed and outdated pages the checkboxes own the selection the bulk
-actions act on, so a plain click is otherwise inert — which is what leaves it free
-for this: the table's cursor is the row last chosen, the page follows it, and
-`List.OnSubmit` (Enter or a double click) opens the row the keyboard is on. The
-search page has no selection of its own, so the table's choice is the opened
-result and it stays marked.
+On the installed and outdated pages the checkboxes own the choice the bulk
+actions act on: the table's leading column holds a box per row and the header
+holds the box that chooses every row shown, and the table's multi-selection is
+the page's `ui.Set`, so the boxes, Cmd+A and the keys all change one choice. A
+click on a row is free for reading it: the cell fills its column and takes the
+press, so it opens the page and leaves the choice as the boxes left it.
+`Table.OnActivate` (Enter or a double click) opens the row the keyboard is on.
+The search page has no choice of its own, so the table's own selection is the
+opened result and it stays marked.
 
 The page is read once per package (`App.PackageDetail`, off the UI thread), and an
 answer for a package the dialog has left behind is dropped by key. A search result

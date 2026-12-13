@@ -1,13 +1,64 @@
 package ansi
 
 import (
+	"image"
 	"testing"
 
+	"github.com/RUBisco0211/unipac/source/views/internal/testui"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/theme"
 )
 
-func palette() *ui.Theme { return theme.Palette(false) }
+func palette() *ui.Theme { return ui.LightTheme() }
+
+// renderLine draws one line of console output at a size whose strokes are
+// thick enough to show their colour, and returns the tester and the box the
+// line fills.
+func renderLine(t *testing.T, line string, th *ui.Theme) (*ui.Tester, ui.Rect) {
+	t.Helper()
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Padding(8)).Children(func() {
+			ui.Spans(Spans(line, th)).Style(s.FontSize(24)).Label("line")
+		})
+	}, 480, 80)
+	tt.Frame()
+	box, ok := tt.Find("line")
+	if !ok {
+		t.Fatalf("the line is not on screen: %v", tt.Texts())
+	}
+	return tt, box
+}
+
+// countColor counts the pixels of box that show want, within tol of its 8-bit
+// channels: a glyph's interior is the colour exactly, its edges blend.
+func countColor(tt *ui.Tester, box ui.Rect, want s.Color, tol int) int {
+	img := tt.Image()
+	b := img.Bounds()
+	total := 0
+	for y := int(box.Y); y < int(box.Y+box.H); y++ {
+		for x := int(box.X); x < int(box.X+box.W); x++ {
+			if !(image.Point{X: x, Y: y}).In(b) {
+				continue
+			}
+			r, g, bl, _ := img.At(x, y).RGBA()
+			r8, g8, b8 := uint8(r>>8), uint8(g>>8), uint8(bl>>8)
+			if near(r8, g8, b8, want, tol) {
+				total++
+			}
+		}
+	}
+	return total
+}
+
+func near(r, g, b uint8, want s.Color, tol int) bool {
+	diff := func(a, b uint8) int {
+		if a > b {
+			return int(a - b)
+		}
+		return int(b - a)
+	}
+	return diff(r, want.R) <= tol && diff(g, want.G) <= tol && diff(b, want.B) <= tol
+}
 
 func TestANSIPlainLineInherits(t *testing.T) {
 	spans := Spans("plain text", palette())
@@ -17,9 +68,15 @@ func TestANSIPlainLineInherits(t *testing.T) {
 	if spans[0].Text != "plain text" {
 		t.Fatalf("text = %q", spans[0].Text)
 	}
-	if spans[0].Color.A != 0 {
-		t.Errorf("plain text set a color: %+v", spans[0])
+
+	tt, box := renderLine(t, "plain text", palette())
+	if !tt.HasText("plain text") {
+		t.Fatalf("the line is not on screen: %v", tt.Texts())
 	}
+	if n := countColor(tt, box, ansiLight[1], 8); n != 0 {
+		t.Errorf("plain text took a terminal colour: %d red pixels", n)
+	}
+	testui.Settle(t, tt)
 }
 
 func TestANSIColorAndReset(t *testing.T) {
@@ -27,35 +84,58 @@ func TestANSIColorAndReset(t *testing.T) {
 	if len(spans) != 2 {
 		t.Fatalf("spans = %+v", spans)
 	}
-	if spans[0].Text != "red" || spans[0].Color != ansiLight[1] {
-		t.Errorf("red span = %+v", spans[0])
+	if spans[0].Text != "red" || spans[1].Text != " plain" {
+		t.Errorf("spans = %+v", spans)
 	}
-	if spans[1].Text != " plain" || spans[1].Color.A != 0 {
-		t.Errorf("reset span = %+v", spans[1])
+
+	tt, box := renderLine(t, "\x1b[31mred\x1b[0m", palette())
+	if n := countColor(tt, box, ansiLight[1], 8); n < 20 {
+		t.Errorf("%d red pixels, want a red span", n)
 	}
+	testui.Settle(t, tt)
+
+	// After the reset the terminal draws its own text colour, not the red.
+	tt, box = renderLine(t, "\x1b[0m plain", palette())
+	if n := countColor(tt, box, ansiLight[1], 8); n != 0 {
+		t.Errorf("%d red pixels after a reset, want none", n)
+	}
+	testui.Settle(t, tt)
 }
 
 // Bold brightens a standard foreground, as a terminal does.
 func TestANSIBoldBrightensStandardColor(t *testing.T) {
-	spans := Spans("\x1b[1;31mbold red\x1b[0m", palette())
-	if len(spans) != 1 {
-		t.Fatalf("spans = %+v", spans)
+	dark := ui.DarkTheme()
+	tt, box := renderLine(t, "\x1b[31mred", dark)
+	if n := countColor(tt, box, ansiDark[1], 8); n < 20 {
+		t.Errorf("%d plain red pixels, want a red span", n)
 	}
-	if spans[0].Color != ansiLight[9] || spans[0].Weight != 600 {
-		t.Errorf("bold span = %+v, want bright red and weight 600", spans[0])
+	if n := countColor(tt, box, ansiDark[9], 8); n != 0 {
+		t.Errorf("%d bright red pixels without bold, want none", n)
 	}
+	testui.Settle(t, tt)
+
+	tt, box = renderLine(t, "\x1b[1;31mbold red", dark)
+	if n := countColor(tt, box, ansiDark[9], 8); n < 20 {
+		t.Errorf("%d bright red pixels in a bold span, want some", n)
+	}
+	if n := countColor(tt, box, ansiDark[1], 8); n != 0 {
+		t.Errorf("%d plain red pixels in a bold span, want none", n)
+	}
+	testui.Settle(t, tt)
 }
 
 func TestANSExtendedColors(t *testing.T) {
-	spans := Spans("\x1b[38;5;196mred\x1b[0m", palette())
-	if len(spans) != 1 || spans[0].Color != ui.RGB(255, 0, 0) {
-		t.Errorf("256-color span = %+v", spans[0])
+	tt, box := renderLine(t, "\x1b[38;5;196mred", palette())
+	if n := countColor(tt, box, s.RGB(255, 0, 0), 8); n < 20 {
+		t.Errorf("256-color span: %d pure red pixels, want some", n)
 	}
+	testui.Settle(t, tt)
 
-	spans = Spans("\x1b[38;2;1;2;3mtrue\x1b[0m", palette())
-	if len(spans) != 1 || spans[0].Color != ui.RGB(1, 2, 3) {
-		t.Errorf("truecolor span = %+v", spans[0])
+	tt, box = renderLine(t, "\x1b[38;2;1;2;3mtrue", palette())
+	if n := countColor(tt, box, s.RGB(1, 2, 3), 4); n < 10 {
+		t.Errorf("truecolor span: %d dark pixels of #010203, want some", n)
 	}
+	testui.Settle(t, tt)
 }
 
 func TestANSIStripsNonColorSequences(t *testing.T) {
@@ -84,10 +164,16 @@ func TestANSIStripsTwoByteEscapes(t *testing.T) {
 
 func TestANSIBackgroundAndUnderline(t *testing.T) {
 	spans := Spans("\x1b[44;4mselected\x1b[0m", palette())
-	if len(spans) != 1 {
+	if len(spans) != 1 || spans[0].Text != "selected" {
 		t.Fatalf("spans = %+v", spans)
 	}
-	if spans[0].Background != ansiLight[4] || !spans[0].Underline {
-		t.Errorf("span = %+v, want blue background and underline", spans[0])
+
+	tt, box := renderLine(t, "\x1b[44;4mselected\x1b[0m", palette())
+	// The background fills the run and the underline draws below it, so the
+	// blue covers the word's box and a row under it.
+	blue := countColor(tt, box, ansiLight[4], 8)
+	if blue < 800 {
+		t.Errorf("%d blue pixels of a %v box, want the background and underline", blue, box)
 	}
+	testui.Settle(t, tt)
 }

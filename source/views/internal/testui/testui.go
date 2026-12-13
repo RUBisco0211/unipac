@@ -5,14 +5,20 @@
 package testui
 
 import (
+	"testing"
 	"time"
 
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
 	"github.com/RUBisco0211/unipac/source/backend/tasks"
 	"github.com/RUBisco0211/unipac/source/views/inventory"
+	"github.com/RUBisco0211/unipac/source/views/kit"
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/theme"
 )
+
+// Service is an inventory.Service that answers nothing: a test embeds it in
+// its own stub and overrides the methods it needs, so that the interface can
+// grow without every test stub following.
+type Service struct{ inventory.Service }
 
 // Data is a small inventory: brew and npm enabled, cargo turned off, one
 // outdated package and one current one.
@@ -80,10 +86,27 @@ func Tasks() []tasks.Snapshot {
 	}
 }
 
-// Render builds a headless window over build, in the light theme.
-func Render(build func(*ui.Context), w, h int) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(theme.Palette(false))
-		build(c)
+// Render builds a headless window over build, in the default wash's light
+// appearance. The view runs once, as it does in a window.
+func Render(build func(), w, h float32) *ui.Tester {
+	return ui.NewTester(func() {
+		kit.Use(kit.DefaultWash)
+		build()
 	}, w, h)
+}
+
+// Settle checks the three ways a retained view goes wrong without failing to
+// build: it read a signal once and will never follow it, it ran an effect that
+// read no signal and so never runs again, or it wrote a signal from a body.
+func Settle(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if got := tt.Untracked(); len(got) > 0 {
+		t.Errorf("signals read once, never followed: %v", got)
+	}
+	if got := tt.StaticEffects(); len(got) > 0 {
+		t.Errorf("effects that read no signal, so never run again: %v", got)
+	}
+	if got := tt.OwnedWrites(); len(got) > 0 {
+		t.Errorf("signals written from a body: %v", got)
+	}
 }

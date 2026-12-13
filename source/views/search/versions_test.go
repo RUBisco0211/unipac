@@ -8,6 +8,7 @@ import (
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
 	"github.com/RUBisco0211/unipac/source/locales"
 	"github.com/RUBisco0211/unipac/source/views/flight"
+	"github.com/RUBisco0211/unipac/source/views/internal/testui"
 	"github.com/RUBisco0211/unipac/source/views/inventory"
 	"github.com/egoist/mygo/ui"
 )
@@ -38,29 +39,29 @@ type asked struct {
 func versionedPage(t *testing.T) (*View, *asked) {
 	t.Helper()
 	rec := &asked{chosen: map[string]string{}}
-	s := &View{Data: versionedFixture()}
-	s.OnInstall = func(pkg manager.Package, _ flight.Origin) {
+	v := &View{Data: versionedFixture()}
+	v.OnInstall = func(pkg manager.Package, _ flight.Origin) {
 		rec.installed = append(rec.installed, pkg.Name)
 	}
-	s.OnInstallVersion = func(pkg manager.Package, version string, _ flight.Origin) {
+	v.OnInstallVersion = func(pkg manager.Package, version string, _ flight.Origin) {
 		rec.chosen[pkg.Name] = version
 	}
-	s.OnVersions = func(pkg manager.Package, seq int) {
+	v.OnVersions = func(pkg manager.Package, seq int) {
 		rec.lookedUp = append(rec.lookedUp, pkg.Name)
 		rec.seqs = append(rec.seqs, seq)
 	}
-	s.BeginQuery()
-	s.Apply(1, "vite", manager.SearchResult{Packages: []manager.Package{
+	v.BeginQuery()
+	v.Apply(1, "vite", manager.SearchResult{Packages: []manager.Package{
 		{Name: "vite", Manager: "npm", Version: "5.0.0"},
 	}}, nil)
-	return s, rec
+	return v, rec
 }
 
 // vite is the package the page found.
 func vite() manager.Package { return manager.Package{Name: "vite", Manager: "npm"} }
 
 // openPicker opens the version dialog from the row's install button.
-func openPicker(t *testing.T, s *View, tt *ui.Tester) {
+func openPicker(t *testing.T, tt *ui.Tester) {
 	t.Helper()
 	if err := tt.Click(locales.ActionsInstall()); err != nil {
 		t.Fatalf("click install: %v", err)
@@ -71,12 +72,12 @@ func openPicker(t *testing.T, s *View, tt *ui.Tester) {
 // A manager that lists versions installs nothing until the user chose one: the
 // install button opens the picker and asks for the versions.
 func TestInstallOpensTheVersionPicker(t *testing.T) {
-	s, rec := versionedPage(t)
-	tt := render(t, s.Build, 900, 500)
+	v, rec := versionedPage(t)
+	tt := render(t, v, 900, 500)
 
-	openPicker(t, s, tt)
+	openPicker(t, tt)
 
-	if !s.picker.open {
+	if !v.picker.open.Peek() {
 		t.Fatal("the picker did not open")
 	}
 	if !tt.HasText(locales.VersionsTitle()) || !tt.HasText(locales.VersionsFor("vite", "NPM")) {
@@ -93,7 +94,7 @@ func TestInstallOpensTheVersionPicker(t *testing.T) {
 	}
 
 	// The answer arrives off the UI thread and shows as the list.
-	s.SetVersions(vite(), rec.seqs[0], []string{"1.0.0", "1.1.0", "1.2.0"}, nil)
+	v.SetVersions(vite(), rec.seqs[0], []string{"1.0.0", "1.1.0", "1.2.0"}, nil)
 	tt.Frame()
 	for _, version := range []string{"1.0.0", "1.1.0", "1.2.0"} {
 		if !tt.HasText(version) {
@@ -105,9 +106,10 @@ func TestInstallOpensTheVersionPicker(t *testing.T) {
 	}
 	// The newest is the choice the dialog opens on, so confirming takes one
 	// click and finding an older version is the exception.
-	if s.picker.chosen != "1.2.0" {
-		t.Errorf("chosen = %q, want the newest version", s.picker.chosen)
+	if got := v.picker.chosen.Peek(); got != "1.2.0" {
+		t.Errorf("chosen = %q, want the newest version", got)
 	}
+	testui.Settle(t, tt)
 }
 
 // A manager without the capability keeps the plain install button it had: there
@@ -115,19 +117,19 @@ func TestInstallOpensTheVersionPicker(t *testing.T) {
 func TestInstallSkipsThePickerWithoutTheCapability(t *testing.T) {
 	d := fixture() // neither manager lists versions
 	d.Managers[0].Capabilities.Install = true
-	s := &View{Data: d}
+	v := &View{Data: d}
 	plain := 0
-	s.OnInstall = func(manager.Package, flight.Origin) { plain++ }
-	s.OnInstallVersion = func(manager.Package, string, flight.Origin) {
+	v.OnInstall = func(manager.Package, flight.Origin) { plain++ }
+	v.OnInstallVersion = func(manager.Package, string, flight.Origin) {
 		t.Error("the picker ran for a manager without the capability")
 	}
-	s.OnVersions = func(manager.Package, int) { t.Error("a version lookup ran for a manager without the capability") }
-	s.BeginQuery()
-	s.Apply(1, "ripgrep", manager.SearchResult{Packages: []manager.Package{
+	v.OnVersions = func(manager.Package, int) { t.Error("a version lookup ran for a manager without the capability") }
+	v.BeginQuery()
+	v.Apply(1, "ripgrep", manager.SearchResult{Packages: []manager.Package{
 		{Name: "ripgrep", Manager: "brew", Version: "14.1.1"},
 	}}, nil)
 
-	tt := render(t, s.Build, 900, 500)
+	tt := render(t, v, 900, 500)
 	if err := tt.Click(locales.ActionsInstall()); err != nil {
 		t.Fatalf("click install: %v", err)
 	}
@@ -135,17 +137,18 @@ func TestInstallSkipsThePickerWithoutTheCapability(t *testing.T) {
 	if plain != 1 {
 		t.Fatalf("the plain install ran %d times, want one", plain)
 	}
-	if s.picker.open || tt.HasText(locales.VersionsTitle()) {
+	if v.picker.open.Peek() || tt.HasText(locales.VersionsTitle()) {
 		t.Error("the picker opened for a manager that cannot list versions")
 	}
+	testui.Settle(t, tt)
 }
 
 // Choosing a version and confirming it installs that version, and nothing else.
 func TestChoosingAVersionInstallsIt(t *testing.T) {
-	s, rec := versionedPage(t)
-	tt := render(t, s.Build, 900, 500)
-	openPicker(t, s, tt)
-	s.SetVersions(vite(), rec.seqs[0], []string{"1.0.0", "1.1.0"}, nil)
+	v, rec := versionedPage(t)
+	tt := render(t, v, 900, 500)
+	openPicker(t, tt)
+	v.SetVersions(vite(), rec.seqs[0], []string{"1.0.0", "1.1.0"}, nil)
 	tt.Frame()
 
 	if _, ok := tt.Find(locales.VersionsConfirm()); !ok {
@@ -155,8 +158,8 @@ func TestChoosingAVersionInstallsIt(t *testing.T) {
 		t.Fatalf("choose a version: %v", err)
 	}
 	tt.Frame()
-	if s.picker.chosen != "1.1.0" {
-		t.Fatalf("chosen = %q, want 1.1.0", s.picker.chosen)
+	if got := v.picker.chosen.Peek(); got != "1.1.0" {
+		t.Fatalf("chosen = %q, want 1.1.0", got)
 	}
 	if err := tt.Click(locales.VersionsConfirm()); err != nil {
 		t.Fatalf("confirm: %v", err)
@@ -169,18 +172,19 @@ func TestChoosingAVersionInstallsIt(t *testing.T) {
 	if len(rec.installed) != 0 {
 		t.Errorf("the plain install also ran: %v", rec.installed)
 	}
-	if s.picker.open || tt.HasText(locales.VersionsTitle()) {
+	if v.picker.open.Peek() || tt.HasText(locales.VersionsTitle()) {
 		t.Error("the dialog stayed open after confirming")
 	}
+	testui.Settle(t, tt)
 }
 
 // Typing in the dialog filters what is shown, without asking the backend again:
 // the whole answer is already in hand.
 func TestVersionSearchFiltersWithoutFetchingAgain(t *testing.T) {
-	s, rec := versionedPage(t)
-	tt := render(t, s.Build, 900, 500)
-	openPicker(t, s, tt)
-	s.SetVersions(vite(), rec.seqs[0], []string{"1.0.0", "1.1.0", "1.2.0"}, nil)
+	v, rec := versionedPage(t)
+	tt := render(t, v, 900, 500)
+	openPicker(t, tt)
+	v.SetVersions(vite(), rec.seqs[0], []string{"1.0.0", "1.1.0", "1.2.0"}, nil)
 	tt.Frame()
 
 	tt.Type("1.2")
@@ -203,22 +207,23 @@ func TestVersionSearchFiltersWithoutFetchingAgain(t *testing.T) {
 	if !tt.HasText(locales.VersionsEmpty()) {
 		t.Errorf("no-match state missing: %v", tt.Texts())
 	}
+	testui.Settle(t, tt)
 }
 
 // A long answer is capped at what a picker can show, and says it was cut. The
 // query is matched against the whole answer, so an old version is reachable.
 func TestVersionListIsCappedAndSaysSo(t *testing.T) {
-	s, rec := versionedPage(t)
+	v, rec := versionedPage(t)
 	versions := make([]string, 0, maxVersions+20)
 	for i := range maxVersions + 20 {
 		versions = append(versions, "1.0."+strconv.Itoa(i)) // oldest first
 	}
-	tt := render(t, s.Build, 900, 500)
-	openPicker(t, s, tt)
-	s.SetVersions(vite(), rec.seqs[0], versions, nil)
+	tt := render(t, v, 900, 500)
+	openPicker(t, tt)
+	v.SetVersions(vite(), rec.seqs[0], versions, nil)
 	tt.Frame()
 
-	shown, cut := s.shownVersions()
+	shown, cut := v.shownVersions()
 	if len(shown) != maxVersions || !cut {
 		t.Fatalf("shown %d versions, cut %v, want %d and cut", len(shown), cut, maxVersions)
 	}
@@ -230,38 +235,39 @@ func TestVersionListIsCappedAndSaysSo(t *testing.T) {
 	}
 
 	// An old version the cap hid is still reachable by typing its number.
-	s.picker.query = "1.0.0"
-	shown, cut = s.shownVersions()
+	v.picker.query.Set("1.0.0")
+	shown, cut = v.shownVersions()
 	if cut || len(shown) == 0 || shown[len(shown)-1] != "1.0.0" {
 		t.Fatalf("a query did not reach the whole answer: %v", shown)
 	}
+	testui.Settle(t, tt)
 }
 
 // An answer to a lookup that has been superseded is dropped, so a slow failure
 // cannot replace the newer answer.
 func TestStaleVersionAnswerIsDropped(t *testing.T) {
-	s := &View{Data: versionedFixture()}
-	first, fetch := s.BeginVersions(vite())
+	v := &View{Data: versionedFixture()}
+	first, fetch := v.BeginVersions(vite())
 	if !fetch {
 		t.Fatal("the first lookup asked for nothing")
 	}
 	// It fails, so opening the picker again retries.
-	s.SetVersions(vite(), first, nil, errors.New("npm failed"))
-	second, fetch := s.BeginVersions(vite())
+	v.SetVersions(vite(), first, nil, errors.New("npm failed"))
+	second, fetch := v.BeginVersions(vite())
 	if !fetch || second == first {
 		t.Fatalf("the retry did not register a new lookup: %d", second)
 	}
 
-	s.SetVersions(vite(), first, []string{"1.0.0"}, nil)
-	if state := s.versions[inventory.Key(vite())]; len(state.versions) != 0 {
+	v.SetVersions(vite(), first, []string{"1.0.0"}, nil)
+	if state := v.versions[inventory.Key(vite())]; len(state.versions) != 0 {
 		t.Fatalf("the superseded answer was installed: %v", state.versions)
 	}
-	if state := s.versions[inventory.Key(vite())]; !state.loading {
+	if state := v.versions[inventory.Key(vite())]; !state.loading {
 		t.Error("the retry stopped loading when an older answer arrived")
 	}
 
-	s.SetVersions(vite(), second, []string{"2.0.0"}, nil)
-	if state := s.versions[inventory.Key(vite())]; state.loading || len(state.versions) != 1 || state.versions[0] != "2.0.0" {
+	v.SetVersions(vite(), second, []string{"2.0.0"}, nil)
+	if state := v.versions[inventory.Key(vite())]; state.loading || len(state.versions) != 1 || state.versions[0] != "2.0.0" {
 		t.Fatalf("the current answer was not installed: %+v", state)
 	}
 }
@@ -269,11 +275,11 @@ func TestStaleVersionAnswerIsDropped(t *testing.T) {
 // A list already in hand is not fetched again: a second open shows it at once,
 // and only a failure is retried.
 func TestFetchedVersionsAreReused(t *testing.T) {
-	s := &View{Data: versionedFixture()}
-	seq, _ := s.BeginVersions(vite())
-	s.SetVersions(vite(), seq, []string{"1.0.0"}, nil)
+	v := &View{Data: versionedFixture()}
+	seq, _ := v.BeginVersions(vite())
+	v.SetVersions(vite(), seq, []string{"1.0.0"}, nil)
 
-	if _, fetch := s.BeginVersions(vite()); fetch {
+	if _, fetch := v.BeginVersions(vite()); fetch {
 		t.Error("a list in hand was fetched again")
 	}
 }
@@ -281,10 +287,10 @@ func TestFetchedVersionsAreReused(t *testing.T) {
 // A failed lookup says so and leaves the package installable: the dialog offers
 // the newest version, which is what the row's button installed before.
 func TestFailedLookupStillInstallsTheNewest(t *testing.T) {
-	s, rec := versionedPage(t)
-	tt := render(t, s.Build, 900, 500)
-	openPicker(t, s, tt)
-	s.SetVersions(vite(), rec.seqs[0], nil, errors.New("npm view failed"))
+	v, rec := versionedPage(t)
+	tt := render(t, v, 900, 500)
+	openPicker(t, tt)
+	v.SetVersions(vite(), rec.seqs[0], nil, errors.New("npm view failed"))
 	tt.Frame()
 
 	if !tt.HasText(locales.VersionsFailed()) {
@@ -300,22 +306,27 @@ func TestFailedLookupStillInstallsTheNewest(t *testing.T) {
 	if version, ok := rec.chosen["vite"]; !ok || version != "" {
 		t.Fatalf("installed %q, want the newest version", version)
 	}
+	testui.Settle(t, tt)
 }
 
 // Opening the picker on another row starts with nothing typed and nothing
 // chosen: the last row's choice is not this row's.
 func TestPickerStartsCleanForAnotherRow(t *testing.T) {
-	s := &View{Data: versionedFixture()}
-	s.OnVersions = func(manager.Package, int) {}
-	s.OnInstallVersion = func(manager.Package, string, flight.Origin) {}
+	v := &View{Data: versionedFixture()}
+	v.OnVersions = func(manager.Package, int) {}
+	v.OnInstallVersion = func(manager.Package, string, flight.Origin) {}
 
-	s.openVersions(vite())
-	s.picker.query, s.picker.chosen = "9", "9.1.0"
+	v.openVersions(vite())
+	v.picker.query.Set("9")
+	v.picker.chosen.Set("9.1.0")
 
 	other := manager.Package{Name: "eslint", Manager: "npm"}
-	s.openVersions(other)
-	if s.picker.query != "" || s.picker.chosen != "" {
-		t.Fatalf("the previous row's state survived: query %q, chosen %q", s.picker.query, s.picker.chosen)
+	v.openVersions(other)
+	if got := v.picker.query.Peek(); got != "" {
+		t.Fatalf("the previous row's query survived: %q", got)
+	}
+	if got := v.picker.chosen.Peek(); got != "" {
+		t.Fatalf("the previous row's version survived: %q", got)
 	}
 }
 
@@ -369,17 +380,17 @@ func TestNewestFirst(t *testing.T) {
 // installing the latest is what the row's install button did before the picker
 // existed; the user confirms once or chooses another.
 func TestNewestVersionIsChosenByDefault(t *testing.T) {
-	s, rec := versionedPage(t)
-	tt := render(t, s.Build, 900, 500)
-	openPicker(t, s, tt)
-	if s.picker.chosen != "" {
-		t.Fatalf("a version was chosen before the lookup answered: %q", s.picker.chosen)
+	v, rec := versionedPage(t)
+	tt := render(t, v, 900, 500)
+	openPicker(t, tt)
+	if got := v.picker.chosen.Peek(); got != "" {
+		t.Fatalf("a version was chosen before the lookup answered: %q", got)
 	}
-	s.SetVersions(vite(), rec.seqs[0], []string{"1.1.0", "1.0.0", "2.0.0"}, nil)
+	v.SetVersions(vite(), rec.seqs[0], []string{"1.1.0", "1.0.0", "2.0.0"}, nil)
 	tt.Frame()
 
-	if s.picker.chosen != "2.0.0" {
-		t.Fatalf("chosen = %q, want the newest 2.0.0", s.picker.chosen)
+	if got := v.picker.chosen.Peek(); got != "2.0.0" {
+		t.Fatalf("chosen = %q, want the newest 2.0.0", got)
 	}
 	if err := tt.Click(locales.VersionsConfirm()); err != nil {
 		t.Fatalf("confirm: %v", err)
@@ -388,14 +399,15 @@ func TestNewestVersionIsChosenByDefault(t *testing.T) {
 	if got := rec.chosen["vite"]; got != "2.0.0" {
 		t.Fatalf("installed version = %q, want the newest", got)
 	}
+	testui.Settle(t, tt)
 }
 
 // A choice already made is not replaced when the list is looked at again.
 func TestChosenVersionSurvivesAReopen(t *testing.T) {
-	s, rec := versionedPage(t)
-	tt := render(t, s.Build, 900, 500)
-	openPicker(t, s, tt)
-	s.SetVersions(vite(), rec.seqs[0], []string{"1.0.0", "2.0.0"}, nil)
+	v, rec := versionedPage(t)
+	tt := render(t, v, 900, 500)
+	openPicker(t, tt)
+	v.SetVersions(vite(), rec.seqs[0], []string{"1.0.0", "2.0.0"}, nil)
 	tt.Frame()
 
 	if err := tt.Click("1.0.0"); err != nil {
@@ -403,41 +415,43 @@ func TestChosenVersionSurvivesAReopen(t *testing.T) {
 	}
 	tt.Frame()
 	// Closing and opening the same row keeps the choice the user made.
-	s.picker.open = false
+	v.picker.open.Set(false)
 	tt.Frame()
-	s.openVersions(vite())
+	v.openVersions(vite())
 	tt.Frame()
-	if s.picker.chosen != "1.0.0" {
-		t.Fatalf("chosen = %q, want the version the user picked", s.picker.chosen)
+	if got := v.picker.chosen.Peek(); got != "1.0.0" {
+		t.Fatalf("chosen = %q, want the version the user picked", got)
 	}
+	testui.Settle(t, tt)
 }
 
 // The dialog opens with the keyboard in its query, and a query left over from
 // an earlier open is selected: typing again replaces it instead of appending.
 func TestVersionQueryTakesTheKeyboardAndKeepsItSelected(t *testing.T) {
-	s, rec := versionedPage(t)
-	tt := render(t, s.Build, 900, 500)
+	v, rec := versionedPage(t)
+	tt := render(t, v, 900, 500)
 
-	openPicker(t, s, tt)
+	openPicker(t, tt)
 	if !tt.Focused(locales.VersionsSearch()) {
 		t.Fatalf("the query did not take the keyboard: %v", tt.Texts())
 	}
 	tt.Type("1.1")
 	tt.Frame()
-	if s.picker.query != "1.1" {
-		t.Fatalf("query = %q after typing, want 1.1", s.picker.query)
+	if got := v.picker.query.Peek(); got != "1.1" {
+		t.Fatalf("query = %q after typing, want 1.1", got)
 	}
 
 	// Closing and opening again keeps the query, selected.
-	s.SetVersions(vite(), rec.seqs[0], []string{"1.0.0", "1.1.0"}, nil)
+	v.SetVersions(vite(), rec.seqs[0], []string{"1.0.0", "1.1.0"}, nil)
 	tt.Frame()
-	s.picker.open = false
-	s.openVersions(vite())
+	v.picker.open.Set(false)
+	v.openVersions(vite())
 	tt.Frame()
 
 	tt.Type("1.0")
 	tt.Frame()
-	if s.picker.query != "1.0" {
-		t.Fatalf("query = %q after reopening, want 1.0: the old query was not selected", s.picker.query)
+	if got := v.picker.query.Peek(); got != "1.0" {
+		t.Fatalf("query = %q after reopening, want 1.0: the old query was not selected", got)
 	}
+	testui.Settle(t, tt)
 }

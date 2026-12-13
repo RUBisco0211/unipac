@@ -15,56 +15,78 @@ import (
 	"github.com/RUBisco0211/unipac/source/views/dock"
 	"github.com/RUBisco0211/unipac/source/views/flight"
 	"github.com/RUBisco0211/unipac/source/views/inventory"
+	"github.com/RUBisco0211/unipac/source/views/kit"
 	"github.com/RUBisco0211/unipac/source/views/parts"
+	"github.com/RUBisco0211/unipac/source/views/uiassets/icons"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
 )
 
 // terminalFont is the console's family: a monospaced face that shows column
 // alignment the way the tool meant it.
 const terminalFont = "SF Mono, Menlo, Consolas, monospace"
 
+// outputLine is one line of the console, with its row. The row is the key the
+// log list follows: a line that changes under its index is made anew, and a
+// line appended at the end keeps the rows above it.
+type outputLine struct {
+	Index int
+	Text  string
+}
+
 // View is the tasks page: a filterable table of one operation per package,
 // with the chosen task's console in a dock along the bottom edge. The dock's
 // header is always there, naming the task; its edge resizes the console and a
 // press folds it away.
+//
+// The page is retained: Build runs once, and everything that moves afterwards
+// is bound to the signals below. Handlers write them; nothing is rebuilt by
+// asking for a frame.
 type View struct {
 	// Data supplies the task gate, so a retry waits like every other task.
 	Data *inventory.Data
+	// Palette is the wash the kit's controls are drawn in; a zero Palette is
+	// the default wash's.
+	Palette kit.Palette
 
-	all     []tasks.Snapshot
-	rows    []tasks.Snapshot
-	version int
+	// all is every task the page last received, installed by Apply.
+	all *ui.Signal[[]tasks.Snapshot]
+	// query is the search box's text.
+	query *ui.Signal[string]
+	// chosen is the ID of the task whose console shows; the table writes it
+	// as the user picks a row.
+	chosen *ui.Signal[string]
+	// filter changes whenever a filter's choice does, so the rows derived
+	// from the filters are recomputed: the maps themselves are plain state a
+	// handler edits, and bumping filter is how it says so.
+	filter *ui.Signal[int]
 
-	query string
-	// queryFocus is the search box's handle and queryFocused the focus it had
-	// last build, so coming back to a query selects it for replacing.
-	queryFocus   ui.Handle
-	queryFocused bool
-	// opFilter and managerFilter are multi-selects: every option starts
-	// selected. managerAll also selects managers that appear later, while an
-	// explicit set leaves new managers unchecked.
-	opFilter       map[tasks.Kind]bool
-	operationsOpen bool
-	statusFilter   map[tasks.State]bool
-	statusesOpen   bool
-	managerFilter  map[string]bool
-	managerAll     bool
-	managersOpen   bool
+	// lines is the chosen console's output, and loading and truncated follow
+	// its fetch. outputID is the task the lines belong to, so a console that
+	// is not loaded shows the loading note rather than another task's output.
+	lines     *ui.Signal[[]outputLine]
+	loading   *ui.Signal[bool]
+	truncated *ui.Signal[bool]
+	outputID  *ui.Signal[string]
 
-	table         components.TableVirtualizedState
-	SelectedIndex int
-	selectedID    string
-	// Console is the console's dock: its height, whether it is open and its
-	// drag. A page built without it shows the console.
-	Console dock.State
+	// operationsOpen, statusesOpen and managersOpen are the filter popovers.
+	operationsOpen *ui.Signal[bool]
+	statusesOpen   *ui.Signal[bool]
+	managersOpen   *ui.Signal[bool]
+	sortOrder      *ui.Signal[ui.SortOrder]
 
-	// output is the selected task's console, loaded on demand from the task
-	// manager. outputSeq is the sequence it corresponds to; outputWanted is the
-	// newest sequence seen. A refresh keeps output on screen until the newer
-	// lines arrive, and outputRequest discards a stale completion.
-	output        tasks.Output
+	// opFilter, statusFilter and managerFilter are the multi-selects: every
+	// option starts selected. managerAll also selects managers that appear
+	// later, while an explicit set leaves new managers unchecked.
+	opFilter      map[tasks.Kind]bool
+	statusFilter  map[tasks.State]bool
+	managerFilter map[string]bool
+	managerAll    bool
+
+	// outputFor is the task the output bookkeeping follows, outputSeq the
+	// sequence it installed, outputWanted the newest one seen, outputReady
+	// whether a fetch landed and outputLoading whether one is in flight.
+	// outputRequest is the fetch's token, so a stale completion is dropped.
 	outputFor     string
 	outputSeq     int
 	outputWanted  int
@@ -72,50 +94,83 @@ type View struct {
 	outputLoading bool
 	outputRequest int
 
+	// Console is the console's dock: its height, whether it is open and its
+	// drag.
+	Console dock.State
+
 	OnRetry  func(tasks.Snapshot, flight.Origin)
 	OnCancel func(tasks.Snapshot)
 	OnSelect func(string)
+}
 
-	applied struct {
-		version int
-		query   string
-		filter  string
+// ensure makes the signals a View built as a literal leaves out, and the
+// filters every option selected. A signal is made once and then followed, so
+// this runs in the page's body and in its handlers alike.
+func (v *View) ensure() {
+	if v.all == nil {
+		v.all = ui.NewSignalFunc([]tasks.Snapshot(nil), nil)
 	}
-	log    components.ListState
-	logFor string
+	if v.query == nil {
+		v.query = ui.NewSignal("")
+	}
+	if v.chosen == nil {
+		v.chosen = ui.NewSignal("")
+	}
+	if v.filter == nil {
+		v.filter = ui.NewSignal(0)
+	}
+	if v.sortOrder == nil {
+		v.sortOrder = ui.NewSignal(ui.SortOrder{})
+	}
+	if v.lines == nil {
+		v.lines = ui.NewSignalFunc([]outputLine(nil), nil)
+	}
+	if v.loading == nil {
+		v.loading = ui.NewSignal(false)
+	}
+	if v.truncated == nil {
+		v.truncated = ui.NewSignal(false)
+	}
+	if v.outputID == nil {
+		v.outputID = ui.NewSignal("")
+	}
+	if v.operationsOpen == nil {
+		v.operationsOpen = ui.NewSignal(false)
+	}
+	if v.statusesOpen == nil {
+		v.statusesOpen = ui.NewSignal(false)
+	}
+	if v.managersOpen == nil {
+		v.managersOpen = ui.NewSignal(false)
+	}
+	// The dock starts folded while no task is chosen: there is no console to
+	// show, and the header alone names what choosing one would put there.
+	if v.Console.Height == nil {
+		v.Console.Height = ui.NewSignal[float32](dock.DefaultHeight)
+	}
+	if v.Console.Open == nil {
+		v.Console.Open = ui.NewSignal(v.chosen.Peek() != "")
+	}
+	v.ensureFilters()
 }
 
 // All returns the snapshots the page last received.
-func (s *View) All() []tasks.Snapshot {
-	return s.all
+func (v *View) All() []tasks.Snapshot {
+	v.ensure()
+	return v.all.Peek()
 }
 
-// ResetOutput drops the selected console, so the next pass shows nothing.
-func (s *View) ResetOutput() {
-	s.output = tasks.Output{}
-	s.outputFor = ""
-	s.outputSeq = 0
-	s.outputLoading = false
+// AllSig is the task list as a binding reads it: a count in the window's header
+// follows a task starting and finishing without another frame being asked for.
+func (v *View) AllSig() *ui.Signal[[]tasks.Snapshot] {
+	v.ensure()
+	return v.all
 }
 
-// apply installs a fresh set of snapshots. It runs on the UI thread, from the
-// task listener or when the page is opened.
-func (s *View) Apply(list []tasks.Snapshot) {
-	s.all = list
-	s.version++
-	if s.selectedID != "" && !s.hasTask(s.selectedID) {
-		s.clearSelection()
-		return
-	}
-	if s.selectedID != "" && s.OnSelect != nil {
-		// Reload the console when new output arrived; loadTaskOutput compares
-		// the sequence and leaves an unchanged console alone.
-		s.OnSelect(s.selectedID)
-	}
-}
-
-func (s *View) TaskByID(id string) (tasks.Snapshot, bool) {
-	for _, task := range s.all {
+// TaskByID returns the task with id, if the page holds it.
+func (v *View) TaskByID(id string) (tasks.Snapshot, bool) {
+	v.ensure()
+	for _, task := range v.all.Peek() {
 		if task.ID == id {
 			return task, true
 		}
@@ -123,51 +178,28 @@ func (s *View) TaskByID(id string) (tasks.Snapshot, bool) {
 	return tasks.Snapshot{}, false
 }
 
-// reveal clears the filters and chooses id, for a notification click.
-func (s *View) Reveal(id string) bool {
-	if _, ok := s.TaskByID(id); !ok {
-		return false
-	}
-	s.query = ""
-	s.opFilter = nil
-	s.managerFilter = nil
-	s.managerAll = true
-	s.statusFilter = nil
-	s.selectedID = id
-	s.applied.version = -1
-	// A notification's "show task" asks for the console by name, so it opens a
-	// dock the user folded.
-	s.Console.Expand()
-	return true
+// Selected is the task the page shows the console of, if any.
+func (v *View) Selected() (tasks.Snapshot, bool) {
+	v.ensure()
+	return v.TaskByID(v.chosen.Peek())
 }
 
-func (s *View) hasTask(id string) bool {
-	for _, task := range s.all {
+// snapshot is TaskByID as a binding reads it: the task list is followed, so a
+// header or a console branch keyed on it is remade when the task changes.
+func (v *View) snapshot(id string) (tasks.Snapshot, bool) {
+	for _, task := range v.all.Get() {
 		if task.ID == id {
-			return true
+			return task, true
 		}
 	}
-	return false
+	return tasks.Snapshot{}, false
 }
 
-// Selected is the task the page shows the console of, if any.
-func (s *View) Selected() (tasks.Snapshot, bool) {
-	if s.SelectedIndex < 0 || s.SelectedIndex >= len(s.rows) {
-		return tasks.Snapshot{}, false
-	}
-	return s.rows[s.SelectedIndex], true
-}
-
-func (s *View) busy(task tasks.Snapshot) bool {
-	if s.Data == nil {
-		return false
-	}
-	return s.Data.Running(manager.Package{Manager: task.ManagerID, Name: task.Package}) != ""
-}
-
-func (s *View) RunningCount() int {
+// RunningCount is how many tasks are queued or running.
+func (v *View) RunningCount() int {
+	v.ensure()
 	n := 0
-	for _, task := range s.all {
+	for _, task := range v.all.Peek() {
 		if task.State == tasks.StateRunning {
 			n++
 		}
@@ -175,13 +207,87 @@ func (s *View) RunningCount() int {
 	return n
 }
 
-// loading reports whether the table is doing work: a task is queued or
+// Apply installs a fresh set of snapshots. It runs on the UI thread, from the
+// task listener or when the page is opened.
+func (v *View) Apply(list []tasks.Snapshot) {
+	v.ensure()
+	v.all.Set(list)
+	id := v.chosen.Peek()
+	if id == "" {
+		return
+	}
+	if !v.hasTask(id) {
+		v.clearSelection()
+		return
+	}
+	if v.OnSelect != nil {
+		// Reload the console when new output arrived; BeginOutput compares the
+		// sequence and leaves an unchanged console alone.
+		v.OnSelect(id)
+	}
+}
+
+// ResetOutput drops the selected console, so the next pass shows nothing.
+func (v *View) ResetOutput() {
+	v.ensure()
+	v.clearOutput()
+}
+
+// Reveal clears the filters and chooses id, for a notification click.
+func (v *View) Reveal(id string) bool {
+	v.ensure()
+	if _, ok := v.TaskByID(id); !ok {
+		return false
+	}
+	v.query.Set("")
+	v.opFilter = nil
+	v.statusFilter = nil
+	v.managerFilter = nil
+	v.managerAll = true
+	v.ensureFilters()
+	v.bumpFilter()
+	v.chosen.Set(id)
+	// A notification's "show task" asks for the console by name, so it opens a
+	// dock the user folded.
+	v.Console.Expand()
+	return true
+}
+
+// ToggleConsole opens or folds the console dock.
+func (v *View) ToggleConsole() {
+	v.ensure()
+	v.Console.Toggle()
+}
+
+func (v *View) hasTask(id string) bool {
+	for _, task := range v.all.Peek() {
+		if task.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// busy reports whether an operation is running for the task's package. It
+// reads the inventory's busy signal first, so a binding that asks it follows
+// the operations the shell starts elsewhere.
+func (v *View) busy(task tasks.Snapshot) bool {
+	if v.Data == nil {
+		return false
+	}
+	if sig := v.Data.BusySig; sig != nil {
+		sig.Get()
+	}
+	return v.Data.Running(manager.Package{Manager: task.ManagerID, Name: task.Package}) != ""
+}
+
+// working reports whether the table is doing work: a task is queued or
 // running, or a stored console is being read.
-func (s *View) loading() bool {
-	if s.outputLoading {
+func (v *View) working() bool {
+	if v.loading.Get() {
 		return true
 	}
-	for _, task := range s.all {
+	for _, task := range v.all.Get() {
 		if task.State == tasks.StateQueued || task.State == tasks.StateRunning {
 			return true
 		}
@@ -197,33 +303,34 @@ func firstLine(text string) string {
 }
 
 // clearSelection drops the chosen task and any loaded console.
-func (s *View) clearSelection() {
-	s.selectedID = ""
-	s.SelectedIndex = -1
-	s.output = tasks.Output{}
-	s.outputFor = ""
-	s.outputSeq = 0
-	s.outputWanted = 0
-	s.outputReady = false
-	s.outputLoading = false
-	s.outputRequest = 0
+func (v *View) clearSelection() {
+	v.chosen.Set("")
+	v.clearOutput()
 }
 
-// choose takes the row the table selected.
-func (s *View) choose() {
-	if s.SelectedIndex < 0 || s.SelectedIndex >= len(s.rows) {
-		s.clearSelection()
-		return
-	}
-	s.selectedID = s.rows[s.SelectedIndex].ID
-	s.showConsole()
-	if s.OnSelect != nil {
-		s.OnSelect(s.selectedID)
-	}
+// clearOutput drops the loaded console and what its fetch knew.
+func (v *View) clearOutput() {
+	v.outputFor = ""
+	v.outputSeq = 0
+	v.outputWanted = 0
+	v.outputReady = false
+	v.outputLoading = false
+	v.outputRequest = 0
+	v.outputID.Set("")
+	v.lines.Set(nil)
+	v.truncated.Set(false)
+	v.loading.Set(false)
 }
 
-// sync rebuilds the filtered rows when the snapshots or a filter changed. It is
-// pure in-memory work, safe inside a builder.
+// showConsole opens the dock, which a chosen task does: its console is the
+// reason to choose it. A dock the user folded stays folded, since the header
+// still names the task it holds.
+func (v *View) showConsole() {
+	v.Console.Show()
+}
+
+// taskKinds are the operations a task can be filtered by, in the order the
+// tasks of one page come in.
 var taskKinds = []tasks.Kind{tasks.KindInstall, tasks.KindUpdate, tasks.KindUninstall}
 
 // taskStates are the statuses a task can be filtered by, in the order the tasks
@@ -235,66 +342,72 @@ var taskStates = []tasks.State{
 
 // ensureFilters starts every multi-select with all its options chosen. A test or
 // a restored filter can provide its own maps first.
-func (s *View) ensureFilters() {
-	if s.statusFilter == nil {
-		s.statusFilter = make(map[tasks.State]bool, len(taskStates))
+func (v *View) ensureFilters() {
+	if v.statusFilter == nil {
+		v.statusFilter = make(map[tasks.State]bool, len(taskStates))
 		for _, state := range taskStates {
-			s.statusFilter[state] = true
+			v.statusFilter[state] = true
 		}
 	}
-	if s.opFilter == nil {
-		s.opFilter = make(map[tasks.Kind]bool, len(taskKinds))
+	if v.opFilter == nil {
+		v.opFilter = make(map[tasks.Kind]bool, len(taskKinds))
 		for _, kind := range taskKinds {
-			s.opFilter[kind] = true
+			v.opFilter[kind] = true
 		}
 	}
-	if s.managerFilter == nil {
-		s.managerFilter = make(map[string]bool)
-		s.managerAll = true
+	if v.managerFilter == nil {
+		v.managerFilter = make(map[string]bool)
+		v.managerAll = true
 	}
 }
 
-func (s *View) allStatusesSelected() bool {
+// bumpFilter says a filter's choice changed, so the rows are derived again.
+func (v *View) bumpFilter() {
+	v.ensure()
+	v.filter.Update(func(n int) int { return n + 1 })
+}
+
+func (v *View) allStatusesSelected() bool {
 	for _, state := range taskStates {
-		if !s.statusFilter[state] {
+		if !v.statusFilter[state] {
 			return false
 		}
 	}
 	return true
 }
 
-func (s *View) allOperationsSelected() bool {
+func (v *View) allOperationsSelected() bool {
 	for _, kind := range taskKinds {
-		if !s.opFilter[kind] {
+		if !v.opFilter[kind] {
 			return false
 		}
 	}
 	return true
 }
 
-func (s *View) allManagersSelected() bool {
-	if s.managerAll {
+func (v *View) allManagersSelected() bool {
+	if v.managerAll {
 		return true
 	}
-	options := s.managerOptions()
+	options := v.managerOptions()
 	if len(options) == 0 {
 		return false
 	}
 	for _, option := range options {
-		if !s.managerFilter[option.id] {
+		if !v.managerFilter[option.id] {
 			return false
 		}
 	}
 	return true
 }
 
-func (s *View) operationLabel() string {
-	if s.allOperationsSelected() {
+func (v *View) operationLabel() string {
+	if v.allOperationsSelected() {
 		return locales.TasksAllOperations()
 	}
 	n, only := 0, ""
 	for _, kind := range taskKinds {
-		if s.opFilter[kind] {
+		if v.opFilter[kind] {
 			n++
 			only = parts.Operation(kind)
 		}
@@ -305,13 +418,13 @@ func (s *View) operationLabel() string {
 	return locales.OperationCount(n)
 }
 
-func (s *View) statusFilterLabel() string {
-	if s.allStatusesSelected() {
+func (v *View) statusFilterLabel() string {
+	if v.allStatusesSelected() {
 		return locales.TasksAllStatuses()
 	}
 	n, only := 0, ""
 	for _, state := range taskStates {
-		if s.statusFilter[state] {
+		if v.statusFilter[state] {
 			n++
 			only = statusLabel(state)
 		}
@@ -325,17 +438,17 @@ func (s *View) statusFilterLabel() string {
 // statusCounts counts the tasks of each status after the operation, manager and
 // query filters, ignoring the status filter, so an unchecked status still shows
 // its count.
-func (s *View) statusCounts() (map[tasks.State]int, int) {
+func (v *View) statusCounts() (map[tasks.State]int, int) {
 	counts := make(map[tasks.State]int, len(taskStates))
 	total := 0
-	for _, task := range s.all {
-		if !s.opFilter[task.Kind] {
+	for _, task := range v.all.Peek() {
+		if !v.opFilter[task.Kind] {
 			continue
 		}
-		if !s.managerAll && !s.managerFilter[task.ManagerID] {
+		if !v.managerAll && !v.managerFilter[task.ManagerID] {
 			continue
 		}
-		if !s.matchesQuery(task) {
+		if !v.matchesQuery(task) {
 			continue
 		}
 		counts[task.State]++
@@ -344,14 +457,14 @@ func (s *View) statusCounts() (map[tasks.State]int, int) {
 	return counts, total
 }
 
-func (s *View) managerFilterLabel() string {
-	options := s.managerOptions()
-	if s.managerAll || (len(options) > 0 && s.allManagersSelected()) {
+func (v *View) managerFilterLabel() string {
+	options := v.managerOptions()
+	if v.managerAll || (len(options) > 0 && v.allManagersSelected()) {
 		return locales.PackagesAllManagers()
 	}
 	n, only := 0, ""
 	for _, option := range options {
-		if s.managerFilter[option.id] {
+		if v.managerFilter[option.id] {
 			n++
 			only = option.name
 		}
@@ -365,14 +478,14 @@ func (s *View) managerFilterLabel() string {
 // operationCounts counts the tasks of each kind after the manager filter and
 // query, ignoring the operation filter, so an unchecked kind still shows its
 // count.
-func (s *View) operationCounts() (map[tasks.Kind]int, int) {
+func (v *View) operationCounts() (map[tasks.Kind]int, int) {
 	counts := make(map[tasks.Kind]int, len(taskKinds))
 	total := 0
-	for _, task := range s.all {
-		if !s.managerAll && !s.managerFilter[task.ManagerID] {
+	for _, task := range v.all.Peek() {
+		if !v.managerAll && !v.managerFilter[task.ManagerID] {
 			continue
 		}
-		if !s.matchesQuery(task) {
+		if !v.matchesQuery(task) {
 			continue
 		}
 		counts[task.Kind]++
@@ -383,14 +496,14 @@ func (s *View) operationCounts() (map[tasks.Kind]int, int) {
 
 // managerCounts counts the tasks of each manager after the operation filter and
 // query, ignoring the manager filter.
-func (s *View) managerCounts() (map[string]int, int) {
+func (v *View) managerCounts() (map[string]int, int) {
 	counts := make(map[string]int)
 	total := 0
-	for _, task := range s.all {
-		if !s.opFilter[task.Kind] {
+	for _, task := range v.all.Peek() {
+		if !v.opFilter[task.Kind] {
 			continue
 		}
-		if !s.matchesQuery(task) {
+		if !v.matchesQuery(task) {
 			continue
 		}
 		counts[task.ManagerID]++
@@ -399,79 +512,72 @@ func (s *View) managerCounts() (map[string]int, int) {
 	return counts, total
 }
 
-func (s *View) filterKey() string {
-	ops := make([]string, 0, len(taskKinds))
-	for _, kind := range taskKinds {
-		if s.opFilter[kind] {
-			ops = append(ops, string(kind))
+// filtered is the rows the table shows: the snapshots under every filter. It is
+// pure in-memory work, safe inside a binding.
+func (v *View) filtered() []tasks.Snapshot {
+	all := v.all.Peek()
+	rows := make([]tasks.Snapshot, 0, len(all))
+	for _, task := range all {
+		if !v.opFilter[task.Kind] {
+			continue
 		}
+		if !v.managerAll && !v.managerFilter[task.ManagerID] {
+			continue
+		}
+		if !v.statusFilter[task.State] {
+			continue
+		}
+		if !v.matchesQuery(task) {
+			continue
+		}
+		rows = append(rows, task)
 	}
-	managers := "*"
-	if !s.managerAll {
-		ids := make([]string, 0, len(s.managerFilter))
-		for id, on := range s.managerFilter {
-			if on {
-				ids = append(ids, id)
+	return rows
+}
+
+// rows is filtered as a binding reads it: the table follows the snapshots, the
+// query and the filters, and is rebuilt only when one of them changes.
+func (v *View) rows() []tasks.Snapshot {
+	v.all.Get()
+	v.query.Get()
+	v.filter.Get()
+	order := v.sortOrder.Get()
+	rows := v.filtered()
+	if order.Column != "" {
+		slices.SortStableFunc(rows, func(a, b tasks.Snapshot) int {
+			var cmp int
+			switch order.Column {
+			case "operation":
+				cmp = strings.Compare(parts.Operation(a.Kind), parts.Operation(b.Kind))
+			case "package":
+				cmp = strings.Compare(strings.ToLower(a.Package), strings.ToLower(b.Package))
+			case "version":
+				av, bv := a.NewVersion, b.NewVersion
+				if av == "" {
+					av = a.Version
+				}
+				if bv == "" {
+					bv = b.Version
+				}
+				cmp = strings.Compare(av, bv)
+			case "manager":
+				cmp = strings.Compare(strings.ToLower(a.ManagerName), strings.ToLower(b.ManagerName))
+			case "status":
+				cmp = strings.Compare(statusLabel(a.State), statusLabel(b.State))
+			case "started":
+				cmp = a.StartedAt.Compare(b.StartedAt)
 			}
-		}
-		slices.Sort(ids)
-		managers = strings.Join(ids, ",")
+			if order.Descending {
+				return -cmp
+			}
+			return cmp
+		})
 	}
-	states := make([]string, 0, len(taskStates))
-	for _, state := range taskStates {
-		if s.statusFilter[state] {
-			states = append(states, string(state))
-		}
-	}
-	return strings.Join(ops, ",") + "|" + managers + "|" + strings.Join(states, ",")
+	return rows
 }
 
-func (s *View) Sync() {
-	s.ensureFilters()
-	filter := s.filterKey()
-	if s.applied.version == s.version &&
-		s.applied.query == s.query &&
-		s.applied.filter == filter {
-		return
-	}
-	s.applied = struct {
-		version int
-		query   string
-		filter  string
-	}{s.version, s.query, filter}
-
-	s.rows = s.rows[:0]
-	for _, task := range s.all {
-		if !s.opFilter[task.Kind] {
-			continue
-		}
-		if !s.managerAll && !s.managerFilter[task.ManagerID] {
-			continue
-		}
-		if !s.statusFilter[task.State] {
-			continue
-		}
-		if !s.matchesQuery(task) {
-			continue
-		}
-		s.rows = append(s.rows, task)
-	}
-
-	if s.selectedID == "" {
-		s.SelectedIndex = -1
-		return
-	}
-	for i := range s.rows {
-		if s.rows[i].ID == s.selectedID {
-			s.SelectedIndex = i
-			return
-		}
-	}
-	s.clearSelection()
-}
-
-func (s *View) matchesQuery(task tasks.Snapshot) bool {
-	query := strings.ToLower(strings.TrimSpace(s.query))
+func (v *View) matchesQuery(task tasks.Snapshot) bool {
+	query := strings.ToLower(strings.TrimSpace(v.query.Peek()))
 	if query == "" {
 		return true
 	}
@@ -486,15 +592,15 @@ func (s *View) matchesQuery(task tasks.Snapshot) bool {
 
 type managerChoice struct{ id, name string }
 
-func (s *View) managerOptions() []managerChoice {
+func (v *View) managerOptions() []managerChoice {
 	// Only managers that actually have a task in this list: a manager with no
 	// tasks would just be a zero row in the filter.
 	names := make(map[string]string)
-	for _, task := range s.all {
+	for _, task := range v.all.Peek() {
 		names[task.ManagerID] = task.ManagerName
 	}
-	if s.Data != nil {
-		for _, info := range s.Data.Managers {
+	if v.Data != nil {
+		for _, info := range v.Data.Managers {
 			if _, ok := names[info.ID]; ok {
 				names[info.ID] = info.Name
 			}
@@ -513,220 +619,300 @@ func (s *View) managerOptions() []managerChoice {
 	return options
 }
 
-func (s *View) Build(c *ui.Context) {
-	s.Sync()
-	// With no task chosen there is no console to open, so the dock is its header
-	// alone rather than an empty body: the header says what the console would
-	// show and which task it would show it for.
-	var body func(*ui.Context)
-	if _, ok := s.Selected(); ok {
-		body = s.consoleBody
+// Build draws the page. Call it once, in the page's view body: what arrives
+// later is bound below.
+func (v *View) Build() {
+	v.ensure()
+	if v.Data != nil {
+		// The table's and the retry's bindings read the inventory's signals, so
+		// make them here, in the body, rather than from inside a binding.
+		v.Data.Bind()
 	}
-	dock.View(c, &s.Console, s.tablePane, s.dockHeader, body)
-}
-
-// ToggleConsole opens or folds the console dock.
-func (s *View) ToggleConsole() {
-	s.Console.Toggle()
-}
-
-// showConsole opens the dock, which a chosen task does: its console is the
-// reason to choose it. A dock the user folded stays folded, since the header
-// still names the task it holds.
-func (s *View) showConsole() {
-	s.Console.Show()
+	// A chosen task opens the console, since its console is the reason to choose
+	// it, and a task that leaves the filtered rows takes its console with it.
+	ui.Watch(func() string { return v.chosen.Get() }, func(id, prev string) {
+		if id == "" {
+			if prev != "" {
+				v.clearOutput()
+			}
+			v.Console.Open.Set(false)
+			return
+		}
+		v.showConsole()
+		if v.OnSelect != nil {
+			v.OnSelect(id)
+		}
+	})
+	ui.Watch(func() bool {
+		id := v.chosen.Get()
+		if id == "" {
+			return true
+		}
+		for _, task := range v.rows() {
+			if task.ID == id {
+				return true
+			}
+		}
+		return false
+	}, func(shown, _ bool) {
+		if !shown {
+			v.chosen.Set("")
+		}
+	})
+	dock.View(&v.Console, v.tablePane, v.dockHeader, v.consoleBody)
 }
 
 // tablePane is the filter bar and the task table, above the console.
-func (s *View) tablePane(c *ui.Context) {
-	ui.Column(c).Fill().MinWidth(0).Children(func() {
-		s.toolbar(c)
-		// The bar is painted on the table's own box, so it stops where the dock
-		// begins instead of running under it.
-		body := ui.Box(c).Fill().MinHeight(0)
-		body.Children(func() { s.body(c) })
-		if s.loading() {
-			parts.LoadingBar(c, body)
-		}
-	})
-}
-
-func (s *View) toolbar(c *ui.Context) {
-	ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(8).Wrap().
-		Padding(2, 16, 10, 16).Children(func() {
-		box := components.TextBox(c, &s.query, components.TextBoxOptions{
-			LeadingIcon: lucide.Search(),
-		}).
-			Placeholder(locales.TasksSearchPlaceholder()).
-			Label(locales.TasksSearchPlaceholder()).
-			Width(260)
-		parts.SearchField(c, box, &s.queryFocus, &s.queryFocused, s.query != "")
-
-		s.operationSelect(c)
-		s.statusSelect(c)
-		s.managerSelect(c)
-	})
-}
-
-func (s *View) operationSelect(c *ui.Context) {
-	t := c.Theme()
-	trigger := components.Button(c, s.operationLabel(), components.ButtonOutline).
-		Width(t.Space(37.5))
-	trigger.Label(locales.TasksOperations())
-	if trigger.Clicked() {
-		s.operationsOpen = !s.operationsOpen
-	}
-	counts, total := s.operationCounts()
-	components.Popover(c, trigger, &s.operationsOpen, func(panel ui.Element) {
-		panel.Width(t.Space(50))
-		components.Text(c, locales.TasksOperations()).FontSize(12).Bold()
-		all := s.allOperationsSelected()
-		allLabel := locales.TasksAllOperations() + " (" + strconv.Itoa(total) + ")"
-		allBox := components.Checkbox(c, &all, allLabel)
-		if allBox.Changed() {
-			for _, kind := range taskKinds {
-				s.opFilter[kind] = all
+func (v *View) tablePane() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
+		v.toolbar()
+		body := ui.Box().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
+		body.Children(v.body)
+		ui.Effect(func() {
+			if v.working() {
+				parts.LoadingBar(body)
+				return
 			}
-		}
-		for _, kind := range taskKinds {
-			selected := s.opFilter[kind]
-			label := parts.Operation(kind) + " (" + strconv.Itoa(counts[kind]) + ")"
-			box := components.Checkbox(c, &selected, label)
-			if box.Changed() {
-				s.opFilter[kind] = selected
-			}
-		}
-	})
-}
-
-// statusSelect is the multi-select of task statuses: it narrows the page by where
-// a task is, and counts what each status would show under the other filters.
-func (s *View) statusSelect(c *ui.Context) {
-	t := c.Theme()
-	trigger := components.Button(c, s.statusFilterLabel(), components.ButtonOutline).
-		Width(t.Space(40))
-	trigger.Label(locales.TasksStatuses())
-	if trigger.Clicked() {
-		s.statusesOpen = !s.statusesOpen
-	}
-	counts, total := s.statusCounts()
-	components.Popover(c, trigger, &s.statusesOpen, func(panel ui.Element) {
-		panel.Width(t.Space(45))
-		components.Text(c, locales.TasksStatuses()).FontSize(12).Bold()
-		all := s.allStatusesSelected()
-		allLabel := locales.TasksAllStatuses() + " (" + strconv.Itoa(total) + ")"
-		allBox := components.Checkbox(c, &all, allLabel)
-		if allBox.Changed() {
-			for _, state := range taskStates {
-				s.statusFilter[state] = all
-			}
-		}
-		for _, state := range taskStates {
-			selected := s.statusFilter[state]
-			label := statusLabel(state) + " (" + strconv.Itoa(counts[state]) + ")"
-			box := components.Checkbox(c, &selected, label)
-			if box.Changed() {
-				s.statusFilter[state] = selected
-			}
-		}
-	})
-}
-
-func (s *View) managerSelect(c *ui.Context) {
-	t := c.Theme()
-	trigger := components.Button(c, s.managerFilterLabel(), components.ButtonOutline).
-		Width(t.Space(40))
-	trigger.Label(locales.SearchManagers())
-	if trigger.Clicked() {
-		s.managersOpen = !s.managersOpen
-	}
-	options := s.managerOptions()
-	counts, total := s.managerCounts()
-	components.Popover(c, trigger, &s.managersOpen, func(panel ui.Element) {
-		panel.Width(t.Space(55))
-		components.Text(c, locales.SearchManagers()).FontSize(12).Bold()
-		all := s.managerAll || s.allManagersSelected()
-		allLabel := locales.PackagesAllManagers() + " (" + strconv.Itoa(total) + ")"
-		allBox := components.Checkbox(c, &all, allLabel)
-		if allBox.Changed() {
-			s.managerAll = all
-			for _, option := range options {
-				s.managerFilter[option.id] = all
-			}
-		}
-		for _, option := range options {
-			selected := s.managerAll || s.managerFilter[option.id]
-			label := option.name + " (" + strconv.Itoa(counts[option.id]) + ")"
-			box := components.Checkbox(c, &selected, label)
-			if box.Changed() {
-				if s.managerAll {
-					s.managerAll = false
-					for _, other := range options {
-						s.managerFilter[other.id] = true
-					}
-				}
-				s.managerFilter[option.id] = selected
-			}
-		}
-	})
-}
-
-func (s *View) body(c *ui.Context) {
-	switch {
-	case len(s.all) == 0:
-		tasksPlaceholder(c, locales.TasksEmpty(), locales.TasksEmptyHint())
-	case len(s.rows) == 0:
-		tasksPlaceholder(c, locales.TasksNoMatch(), "")
-	default:
-		s.table.List.Selected = &s.SelectedIndex
-		s.table.List.Key = func(row int) any { return s.rows[row].ID }
-		s.table.List.KeepOffset = true
-		s.table.List.OnChange = s.choose
-		// The table's inset from the page, as the package tables have.
-		// The same padding either side as the package tables.
-		ui.Box(c).Fill().MinHeight(0).Padding(0, c.Theme().Space(2), 0, c.Theme().Space(2)).Children(func() {
-			components.TableVirtualized(c, &s.table, s.columns(), len(s.rows), func(row, col int) {
-				s.cell(c, row, col)
-			}).Fill()
+			body.Draw(nil)
 		})
-	}
+	})
 }
 
-func tasksPlaceholder(c *ui.Context, text, hint string) {
-	t := c.Theme()
-	ui.Column(c).Fill().Center().Gap(t.Space(2)).Padding(24).Children(func() {
-		components.Icon(c, lucide.ListTodo).Size(t.Space(10), t.Space(10)).
-			TextColor(t.TextMuted.Alpha(0.5))
-		components.Text(c, text).TextColor(t.TextMuted)
-		if hint != "" {
-			components.Text(c, hint).FontSize(12).TextColor(t.TextMuted.Alpha(0.75))
+func (v *View) toolbar() {
+	ui.Row().Style(
+		s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center),
+		s.Gap(8), s.Wrap(true), s.Padding(12, 16, 10, 16),
+	).Children(func() {
+		field := kit.TextField(kit.TextFieldOptions{
+			Palette:     v.Palette,
+			Value:       v.query,
+			Placeholder: locales.TasksSearchPlaceholder(),
+			Label:       locales.TasksSearchPlaceholder(),
+			Icon:        icons.Search(),
+			Width:       260,
+		})
+		parts.SearchField(field, v.query)
+
+		v.operationsMenu()
+		v.statusesMenu()
+		v.managersMenu()
+	})
+}
+
+// operationsMenu narrows the page to the operations chosen.
+func (v *View) operationsMenu() {
+	label := func() string {
+		v.all.Get()
+		v.filter.Get()
+		return v.operationLabel()
+	}
+	trigger := kit.DropdownButton(kit.DropdownButtonOptions{
+		Palette: v.Palette,
+		Label:   label,
+		Title:   locales.TasksOperations(),
+		Open:    v.operationsOpen,
+		Width:   150,
+	})
+	counts, total := v.operationCounts()
+	kit.Popover(trigger, kit.PopoverOptions{Palette: v.Palette, Open: v.operationsOpen}, func(panel ui.Element) {
+		panel.Style(s.Width(200), s.Gap(1))
+		kit.PopoverHeader(v.Palette, locales.TasksOperations())
+
+		options := make(map[tasks.Kind]*ui.Signal[bool], len(taskKinds))
+		all := ui.NewSignal(v.allOperationsSelected())
+		kit.PopoverCheckRow(v.Palette, all, locales.TasksAllOperations()+" ("+strconv.Itoa(total)+")").
+			OnChange(func() {
+				on := all.Peek()
+				for _, kind := range taskKinds {
+					v.opFilter[kind] = on
+					options[kind].Set(on)
+				}
+				v.bumpFilter()
+			})
+		for _, kind := range taskKinds {
+			on := ui.NewSignal(v.opFilter[kind])
+			options[kind] = on
+			kit.PopoverCheckRow(v.Palette, on, parts.Operation(kind)+" ("+strconv.Itoa(counts[kind])+")").
+				OnChange(func() {
+					v.opFilter[kind] = on.Peek()
+					all.Set(v.allOperationsSelected())
+					v.bumpFilter()
+				})
 		}
 	})
 }
 
-func (s *View) columns() []ui.TableColumn {
+// statusesMenu narrows the page to the tasks in the states chosen, and its
+// counts say what each status would show under the other filters.
+func (v *View) statusesMenu() {
+	label := func() string {
+		v.all.Get()
+		v.filter.Get()
+		return v.statusFilterLabel()
+	}
+	trigger := kit.DropdownButton(kit.DropdownButtonOptions{
+		Palette: v.Palette,
+		Label:   label,
+		Title:   locales.TasksStatuses(),
+		Open:    v.statusesOpen,
+		Width:   160,
+	})
+	counts, total := v.statusCounts()
+	kit.Popover(trigger, kit.PopoverOptions{Palette: v.Palette, Open: v.statusesOpen}, func(panel ui.Element) {
+		panel.Style(s.Width(200), s.Gap(1))
+		kit.PopoverHeader(v.Palette, locales.TasksStatuses())
+
+		options := make(map[tasks.State]*ui.Signal[bool], len(taskStates))
+		all := ui.NewSignal(v.allStatusesSelected())
+		kit.PopoverCheckRow(v.Palette, all, locales.TasksAllStatuses()+" ("+strconv.Itoa(total)+")").
+			OnChange(func() {
+				on := all.Peek()
+				for _, state := range taskStates {
+					v.statusFilter[state] = on
+					options[state].Set(on)
+				}
+				v.bumpFilter()
+			})
+		for _, state := range taskStates {
+			on := ui.NewSignal(v.statusFilter[state])
+			options[state] = on
+			kit.PopoverCheckRow(v.Palette, on, statusLabel(state)+" ("+strconv.Itoa(counts[state])+")").
+				OnChange(func() {
+					v.statusFilter[state] = on.Peek()
+					all.Set(v.allStatusesSelected())
+					v.bumpFilter()
+				})
+		}
+	})
+}
+
+// managersMenu narrows the page to the managers chosen.
+func (v *View) managersMenu() {
+	label := func() string {
+		v.all.Get()
+		v.filter.Get()
+		return v.managerFilterLabel()
+	}
+	trigger := kit.DropdownButton(kit.DropdownButtonOptions{
+		Palette: v.Palette,
+		Label:   label,
+		Title:   locales.SearchManagers(),
+		Open:    v.managersOpen,
+		Width:   160,
+	})
+	options := v.managerOptions()
+	counts, total := v.managerCounts()
+	kit.Popover(trigger, kit.PopoverOptions{Palette: v.Palette, Open: v.managersOpen}, func(panel ui.Element) {
+		panel.Style(s.Width(210), s.Gap(1))
+		kit.PopoverHeader(v.Palette, locales.SearchManagers())
+
+		checked := make(map[string]*ui.Signal[bool], len(options))
+		all := ui.NewSignal(v.managerAll || v.allManagersSelected())
+		kit.PopoverCheckRow(v.Palette, all, locales.PackagesAllManagers()+" ("+strconv.Itoa(total)+")").
+			OnChange(func() {
+				on := all.Peek()
+				v.managerAll = on
+				for _, option := range options {
+					v.managerFilter[option.id] = on
+					checked[option.id].Set(on)
+				}
+				v.bumpFilter()
+			})
+		for _, option := range options {
+			on := ui.NewSignal(v.managerAll || v.managerFilter[option.id])
+			checked[option.id] = on
+			kit.PopoverCheckRow(v.Palette, on, option.name+" ("+strconv.Itoa(counts[option.id])+")").
+				OnChange(func() {
+					// The choice the user made, before an explicit set rewrites the
+					// signals of every option.
+					value := on.Peek()
+					if v.managerAll {
+						// An explicit set from here on: managers that appear
+						// later start unchecked.
+						v.managerAll = false
+						for _, other := range options {
+							v.managerFilter[other.id] = true
+							checked[other.id].Set(true)
+						}
+						on.Set(value)
+					}
+					v.managerFilter[option.id] = value
+					all.Set(v.allManagersSelected())
+					v.bumpFilter()
+				})
+		}
+	})
+}
+
+func (v *View) body() {
+	rows := ui.NewMemoFunc(v.rows, nil)
+	ui.Show(func() bool { return len(v.all.Get()) == 0 },
+		func() { tasksPlaceholder(locales.TasksEmpty(), locales.TasksEmptyHint()) },
+		func() {
+			ui.Show(func() bool { return len(rows.Get()) == 0 },
+				func() { tasksPlaceholder(locales.TasksNoMatch(), "") },
+				func() { v.table(rows) })
+		})
+}
+
+// table is the task table: one row per task, choosing the row whose console
+// shows.
+func (v *View) table(rows *ui.Memo[[]tasks.Snapshot]) {
+	// The table's inset from the page, as the package tables have.
+	ui.Box().Style(
+		s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(0, 12, 8, 12),
+	).Children(func() {
+		tb := kit.Table(rows, func(task tasks.Snapshot) string { return task.ID }, kit.TableOptions[tasks.Snapshot, string]{
+			Palette:   v.Palette,
+			Columns:   v.columns(),
+			Cell:      v.cell,
+			RowHeight: 54,
+			Label:     locales.NavTasks(),
+			Round:     true,
+			Selected:  v.Palette.TableRaised,
+		})
+		tb.Sort(v.sortOrder)
+		tb.Select(v.chosen)
+		tb.KeepOffset(true)
+		tb.RowLabel(func(task tasks.Snapshot) string { return task.Package })
+	})
+}
+
+func tasksPlaceholder(text, hint string) {
+	ui.Column().Style(
+		s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center),
+		s.Gap(8), s.Padding(24),
+	).Children(func() {
+		ui.Icon(icons.ListTodo()).Style(s.Size(40), s.NoShrink(true), s.TextColor(s.Palette.TextMuted.Alpha(0.5)))
+		ui.Text(text).Style(s.TextColor(s.Palette.TextMuted))
+		if hint != "" {
+			ui.Text(hint).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted.Alpha(0.75)))
+		}
+	})
+}
+
+func (v *View) columns() []ui.TableColumn {
 	// The table runs the window's whole width above the dock, so the columns
 	// fit side by side at the narrowest window: 540 fixed plus the package's
 	// share of 132 and the table's inset. The finish time is not a column of its
 	// own; the started column carries the duration under it.
 	return []ui.TableColumn{
-		{Title: locales.TableOperation(), ID: "operation", Width: 96, Fixed: true},
-		{Title: locales.TablePackage(), ID: "package", MinWidth: 132},
-		{Title: locales.TableVersion(), ID: "version", Width: 128, Fixed: true},
+		{Title: locales.TableOperation(), ID: "operation", Width: 96, Sortable: true, Fixed: true},
+		{Title: locales.TablePackage(), ID: "package", MinWidth: 132, Sortable: true},
+		{Title: locales.TableVersion(), ID: "version", Width: 128, Sortable: true, Fixed: true},
 		// The manager cell is a mark and a name, so it needs the width a badge did
 		// not: the longest registered name must not clip beside its icon.
-		{Title: locales.TableManager(), ID: "manager", Width: 112, Fixed: true, Align: ui.Center},
+		{Title: locales.TableManager(), ID: "manager", Width: 112, Sortable: true, Fixed: true, Align: s.Center},
 		// Wide enough for the longest status any language has, "Cancelled".
-		{Title: locales.TableStatus(), ID: "status", Width: 100, Fixed: true, Align: ui.Center},
-		{Title: locales.TableStarted(), ID: "started", Width: 104, Fixed: true},
+		{Title: locales.TableStatus(), ID: "status", Width: 100, Sortable: true, Fixed: true, Align: s.Center},
+		{Title: locales.TableStarted(), ID: "started", Width: 104, Sortable: true, Fixed: true},
 	}
 }
 
-func (s *View) cell(c *ui.Context, row, col int) {
-	task := s.rows[row]
+func (v *View) cell(task tasks.Snapshot, col int) {
 	switch col {
 	case 0:
-		s.operationCell(c, task)
+		operationCell(task)
 	case 1:
 		// Two lines, like the package tables' name and description, so both
 		// tables have the same row height.
@@ -737,21 +923,25 @@ func (s *View) cell(c *ui.Context, row, col int) {
 		if detail == "" {
 			detail = "-"
 		}
-		ui.Column(c).Gap(1).Children(func() {
-			components.Tooltip(c, components.Text(c, task.Package).SingleLine(), task.Package)
-			text := components.Text(c, detail).SingleLine().TextColor(c.Theme().TextMuted)
+		ui.Column().Style(s.Gap(1), s.MinWidth(0)).Children(func() {
+			ui.Text(task.Package).Style(
+				s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+			).Tooltip(task.Package)
+			text := ui.Text(detail).Style(
+				s.SingleLine(true), s.Ellipsis("…"), s.TextColor(s.Palette.TextMuted),
+			)
 			if task.Command != "" {
-				components.Tooltip(c, text, task.Command)
+				text.Tooltip(task.Command)
 			}
 		})
 	case 2:
-		versionCell(c, task)
+		versionCell(task)
 	case 3:
-		parts.ManagerLabel(c, task.ManagerID, task.ManagerName)
+		parts.ManagerLabel(task.ManagerID, task.ManagerName)
 	case 4:
-		s.statusBadge(c, task).AlignSelf(ui.Center)
+		v.statusBadge(task.State)
 	case 5:
-		timeCell(c, task)
+		timeCell(task)
 	}
 }
 
@@ -771,22 +961,20 @@ func clockLabel(at time.Time) string {
 // timeCell is when the task started, and how long it took under it: the two
 // answers a started column is read for. The tooltip has both timestamps in full,
 // down to the second, which the column's compact form drops.
-func timeCell(c *ui.Context, task tasks.Snapshot) {
-	t := c.Theme()
+func timeCell(task tasks.Snapshot) {
 	if task.StartedAt.IsZero() {
-		components.Text(c, "—").TextColor(t.TextMuted)
+		ui.Text("—").Style(s.TextColor(s.Palette.TextMuted))
 		return
 	}
-	cell := ui.Column(c).Gap(1).Children(func() {
-		components.Text(c, clockLabel(task.StartedAt)).SingleLine()
-		components.Text(c, tookLabelOrDash(task)).SingleLine().FontSize(11).
-			TextColor(t.TextMuted)
+	cell := ui.Column().Style(s.Gap(1)).Children(func() {
+		ui.Text(clockLabel(task.StartedAt)).Style(s.SingleLine(true))
+		ui.Text(tookLabelOrDash(task)).Style(s.SingleLine(true), s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 	})
 	full := task.StartedAt.Format("2006-01-02 15:04:05")
 	if !task.FinishedAt.IsZero() {
 		full += " → " + task.FinishedAt.Format("2006-01-02 15:04:05")
 	}
-	components.Tooltip(c, cell, full)
+	cell.Tooltip(full)
 }
 
 // tookLabelOrDash is how long a task ran, or a dash for one that has not
@@ -798,90 +986,109 @@ func tookLabelOrDash(task tasks.Snapshot) string {
 	return "—"
 }
 
-func (s *View) operationCell(c *ui.Context, task tasks.Snapshot) {
-	icon, color := taskKind(task.Kind, c.Theme())
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-		components.Icon(c, icon).Size(15, 15).Shrink(0).TextColor(color)
-		components.Text(c, parts.Operation(task.Kind)).SingleLine()
+func operationCell(task tasks.Snapshot) {
+	icon, color := taskKind(task.Kind)
+	ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+		ui.Icon(icon).Style(s.Size(15), s.NoShrink(true), s.TextColor(color))
+		ui.Text(parts.Operation(task.Kind)).Style(s.SingleLine(true))
 	})
 }
 
 // versionLine draws one version with its own value as the tooltip, as the
 // package tables do: the cell is one line and clips.
-func versionLine(c *ui.Context, version string, color ui.Color) {
-	components.Tooltip(c, components.Text(c, version).SingleLine().TextColor(color), version)
+func versionLine(version string, color s.Color) {
+	ui.Text(version).Style(s.SingleLine(true), s.Ellipsis("…"), s.TextColor(color)).Tooltip(version)
 }
 
-func versionCell(c *ui.Context, task tasks.Snapshot) {
-	t := c.Theme()
-	old, new := task.Version, task.NewVersion
+func versionCell(task tasks.Snapshot) {
+	old, next := task.Version, task.NewVersion
 	switch task.Kind {
 	case tasks.KindUpdate:
-		if old != "" && new != "" && old != new {
+		if old != "" && next != "" && old != next {
 			// Two lines, one per version: the cell is as tall as the package cell
 			// beside it anyway, and each version gets the whole column instead of
 			// the pair sharing one line and losing its end.
-			cell := ui.Column(c).Gap(1).Children(func() {
-				components.Tooltip(c, components.Text(c, old).SingleLine().TextColor(t.TextMuted), old)
-				components.Tooltip(c, components.Text(c, "→ "+new).SingleLine().TextColor(t.Accent), new)
+			cell := ui.Column().Style(s.Gap(1)).Children(func() {
+				ui.Text(old).Style(s.SingleLine(true), s.Ellipsis("…"), s.TextColor(s.Palette.TextMuted)).Tooltip(old)
+				ui.Text("→ "+next).Style(s.SingleLine(true), s.Ellipsis("…"), s.TextColor(s.Palette.Accent)).Tooltip(next)
 			})
-			components.Tooltip(c, cell, old+" → "+new)
+			cell.Tooltip(old + " → " + next)
 			return
 		}
-		if new == "" {
-			new = old
+		if next == "" {
+			next = old
 		}
-		versionLine(c, parts.OrDash(new), t.Text)
+		versionLine(parts.OrDash(next), s.Palette.Text)
 	case tasks.KindInstall:
-		if new == "" {
-			new = old
+		if next == "" {
+			next = old
 		}
-		versionLine(c, parts.OrDash(new), t.Accent)
+		versionLine(parts.OrDash(next), s.Palette.Accent)
 	default:
-		versionLine(c, parts.OrDash(old), t.TextMuted)
+		versionLine(parts.OrDash(old), s.Palette.TextMuted)
 	}
 }
 
-func (s *View) statusBadge(c *ui.Context, task tasks.Snapshot) ui.Element {
-	if task.State == tasks.StateRunning {
-		return runningBadge(c)
+// statusBadge is the pill that says where a task is, its mark in the tone of
+// its outcome.
+func (v *View) statusBadge(state tasks.State) ui.Element {
+	if state == tasks.StateRunning {
+		return runningBadge()
 	}
-	options := components.BadgeOptions{Tone: components.BadgeNeutral, Icon: lucide.Check()}
-	switch task.State {
+	icon := icons.Check()
+	bg, fg := s.Palette.Success.Alpha(0.14), s.Palette.Success
+	switch state {
 	case tasks.StateQueued:
-		options.Tone = components.BadgeNeutral
-		options.Icon = lucide.Clock()
+		icon, bg, fg = icons.Clock(), s.Palette.Surface, s.Palette.TextMuted
 	case tasks.StateFailed:
-		options.Tone = components.BadgeDanger
-		options.Icon = lucide.X()
+		icon, bg, fg = icons.X(), s.Palette.Danger.Alpha(0.14), s.Palette.Danger
 	case tasks.StateCancelled:
-		options.Tone = components.BadgeWarning
-		options.Icon = lucide.Ban()
-	default:
-		options.Tone = components.BadgeSuccess
+		icon, bg, fg = icons.Ban(), s.Palette.Warning.Alpha(0.16), s.Palette.Warning
 	}
-	return components.Badge(c, statusLabel(task.State), options)
+	return badgePill(icon, statusLabel(state), bg, fg)
 }
 
-// runningBadge is the accent status pill with a turning Loader icon. It
-// mirrors components.Badge's running style but builds the icon itself, because
-// the badge's icon option is static and this one has to keep moving.
-func runningBadge(c *ui.Context) ui.Element {
-	t := c.Theme()
-	size := t.Rem(.85)
-	bg := t.Background.Mix(t.Accent, .12)
-	fg := t.Accent.Mix(t.Text, .3)
-	border := t.Background.Mix(t.Accent, .3)
-	pill := ui.Row(c).AlignItems(ui.Center).Gap(t.Space(1)).AlignSelf(ui.Start).
-		Shrink(0).Clip().FontSize(size).FontWeight(500).
-		Padding(t.Space(.5), t.Space(2)).Radius(t.Space(3)).
-		Background(bg).TextColor(fg).Border(1, border)
+// badgePill is a status pill: its mark and its word, in the colours that say
+// what happened.
+func badgePill(icon *ui.SVG, label string, bg, fg s.Color) ui.Element {
+	pill := ui.Row().Style(
+		s.Align(s.Center), s.Gap(4), s.AlignSelf(s.Center), s.NoShrink(true),
+		s.FontSize(11), s.FontWeight(s.Medium),
+		s.Padding(2, 8), s.Radius(12),
+		s.Background(bg), s.TextColor(fg),
+	)
 	pill.Children(func() {
-		icon := components.Icon(c, lucide.Loader()).Size(size, size).Shrink(0)
-		if !c.Preferences().ReduceMotion {
-			icon.Rotate(icon.Loop("tasks-running", 1200*time.Millisecond, ui.Linear) * 360)
-		}
-		components.Text(c, statusLabel(tasks.StateRunning)).SingleLine().Unselectable().Shrink(0)
+		ui.Icon(icon).Style(s.Size(11), s.NoShrink(true))
+		ui.Text(label).Style(s.SingleLine(true), s.NoShrink(true))
+	})
+	return pill
+}
+
+// runningBadge is the accent status pill with a turning Loader icon. It builds
+// the icon itself, because the pill's icon is static and this one has to keep
+// moving.
+func runningBadge() ui.Element {
+	turn := ui.Loop(1200*time.Millisecond, ui.Linear)
+	pill := ui.Row().Style(
+		s.Align(s.Center), s.Gap(4), s.AlignSelf(s.Center), s.NoShrink(true),
+		s.FontSize(11), s.FontWeight(s.Medium),
+		s.Padding(2, 8), s.Radius(12),
+		s.Background(s.Palette.Accent.Alpha(0.12)), s.TextColor(s.Palette.Accent),
+		s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(0.3)),
+	)
+	pill.Children(func() {
+		ui.Icon(icons.Loader()).Style(
+			s.Size(11), s.NoShrink(true),
+			// A desktop that asks for less motion keeps the glyph still: the
+			// preference is read in the binding, so it is followed.
+			s.Rotate(func() float32 {
+				if ui.Current().Preferences().ReduceMotion {
+					return 0
+				}
+				return turn.Get() * 360
+			}),
+		)
+		ui.Text(statusLabel(tasks.StateRunning)).Style(s.SingleLine(true), s.NoShrink(true))
 	})
 	return pill
 }
@@ -889,229 +1096,266 @@ func runningBadge(c *ui.Context) ui.Element {
 // dockHeader is the dock's one row: what the console below is about, and the
 // controls that act on it. It stays when the body is folded, so a folded dock
 // still names its task and offers the press that opens it again.
-func (s *View) dockHeader(c *ui.Context) {
-	t := c.Theme()
-	ui.Row(c).FillWidth().FillHeight().AlignItems(ui.Center).Gap(t.Space(2)).
-		Padding(0, t.Space(4)).Children(func() {
-		task, ok := s.Selected()
-		if !ok {
-			components.Text(c, locales.TasksConsole()).FontSize(12.5).Bold().Shrink(0)
-			components.Text(c, locales.TasksSelectTask()).FontSize(11.5).
-				TextColor(t.TextMuted).SingleLine().Grow(1).MinWidth(0)
-			return
-		}
-		components.Text(c, taskTitle(task)).FontSize(12.5).Bold().SingleLine().Shrink(0)
-		s.statusBadge(c, task).AlignSelf(ui.Center)
-		if message := parts.TaskMessage(task); message != "" {
-			text := components.Text(c, message).FontSize(11.5).
-				SingleLine().Grow(1).MinWidth(0)
-			if task.State == tasks.StateFailed {
-				text.TextColor(t.Danger)
-			} else {
-				text.TextColor(t.TextMuted)
+func (v *View) dockHeader() {
+	ui.DynamicOn(func() string { return v.chosen.Get() }, func(id string) {
+		ui.Row().Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center),
+			s.Gap(8), s.Padding(0, 16),
+		).Children(func() {
+			if id == "" {
+				ui.Text(locales.TasksConsole()).Style(
+					s.FontSize(12.5), s.FontWeight(s.Semibold), s.NoShrink(true),
+				)
+				ui.Text(locales.TasksSelectTask()).Style(
+					s.FontSize(11.5), s.TextColor(s.Palette.TextMuted),
+					s.SingleLine(true), s.Grow(1), s.MinWidth(0),
+				)
+				return
 			}
-			components.Tooltip(c, text, message)
-		} else {
-			if took := taskDuration(task); took != "" {
-				components.Text(c, took).FontSize(11.5).
-					TextColor(t.TextMuted).Shrink(0).Unselectable()
-			}
-			ui.Spacer(c)
-		}
-		s.copyCommand(c, task)
-		s.panelActions(c, task)
-		s.consoleToggle(c)
+			// The header is remade when what it says of the task changes, not
+			// when the task prints another line: the console follows those.
+			ui.DynamicOn(func() tasks.Snapshot { return v.headerOf(id) }, func(task tasks.Snapshot) {
+				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+					v.headerContent(task)
+				})
+			})
+		})
 	})
+}
+
+// headerOf is the chosen task as the header's key: the snapshot without its
+// output sequence, which the console follows instead.
+func (v *View) headerOf(id string) tasks.Snapshot {
+	task, ok := v.snapshot(id)
+	if !ok {
+		return tasks.Snapshot{ID: id}
+	}
+	task.OutputSeq = 0
+	return task
+}
+
+func (v *View) headerContent(task tasks.Snapshot) {
+	ui.Text(taskTitle(task)).Style(
+		s.FontSize(12.5), s.FontWeight(s.Semibold), s.SingleLine(true), s.NoShrink(true),
+	)
+	v.statusBadge(task.State)
+	if message := parts.TaskMessage(task); message != "" {
+		text := ui.Text(message).Style(s.FontSize(11.5), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+		if task.State == tasks.StateFailed {
+			text.Style(s.TextColor(s.Palette.Danger))
+		} else {
+			text.Style(s.TextColor(s.Palette.TextMuted))
+		}
+		text.Tooltip(message)
+	} else {
+		if took := taskDuration(task); took != "" {
+			if task.State == tasks.StateRunning {
+				// A running task's duration counts on: a second's frames keep it
+				// current without the header being remade.
+				tick := ui.Loop(time.Second, ui.Linear)
+				ui.Text(func() string { tick.Get(); return taskDuration(task) }).Style(
+					s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.NoShrink(true),
+				)
+			} else {
+				ui.Text(took).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+			}
+		}
+		ui.Spacer()
+	}
+	v.copyCommand(task)
+	v.panelActions(task)
+	v.consoleToggle()
 }
 
 // consoleToggle folds the body away and opens it again: the dock's own control,
 // beside the one the title bar carries.
-func (s *View) consoleToggle(c *ui.Context) {
+func (v *View) consoleToggle() {
 	// The body sits above the header, so folding it moves the dock's top edge
 	// down and opening it moves the edge up: the chevron points where the edge
 	// is about to go.
-	glyph, label := lucide.ChevronDown(), locales.TasksConsoleHide()
-	if s.Console.Closed {
-		glyph, label = lucide.ChevronUp(), locales.TasksConsoleShow()
-	}
-	if components.IconButton(c, glyph, label, components.IconButtonPlain).Clicked() {
-		s.Console.Toggle()
-	}
+	open := v.Console.Open
+	ui.Show(func() bool { return open.Get() }, func() {
+		kit.IconButton(kit.IconButtonOptions{
+			Palette: v.Palette, Icon: icons.ChevronDown(),
+			Label: locales.TasksConsoleHide(), OnClick: v.Console.Toggle,
+		})
+	}, func() {
+		kit.IconButton(kit.IconButtonOptions{
+			Palette: v.Palette, Icon: icons.ChevronUp(),
+			Label: locales.TasksConsoleShow(), OnClick: v.Console.Toggle,
+		})
+	})
 }
 
 // panelActions is the one control a task's state offers: cancel while it runs,
 // retry when it failed or was cancelled. A state with neither builds nothing at
 // all — an empty slot would still take the gaps either side of it, and the
 // header would show a wider space after the copy button than between the rest.
-func (s *View) panelActions(c *ui.Context, task tasks.Snapshot) {
+func (v *View) panelActions(task tasks.Snapshot) {
 	switch task.State {
 	case tasks.StateQueued, tasks.StateRunning:
-		cancel := components.IconButton(c, lucide.Square(), locales.TasksCancel(), components.IconButtonPlain)
-		cancel.TextColor(c.Theme().Danger)
-		if cancel.Clicked() && s.OnCancel != nil {
-			s.OnCancel(task)
-		}
-	case tasks.StateFailed, tasks.StateCancelled:
-		busy := s.busy(task)
-		slot := parts.ActionSlot(c)
-		slot.Children(func() {
-			retry := components.IconButton(c, lucide.RotateCcw(), locales.TasksRetry(), components.IconButtonPlain)
-			retry.Disabled(busy)
-			if retry.Clicked() && !busy && s.OnRetry != nil {
-				s.OnRetry(task, flight.OriginOf(retry))
-			}
+		cancel := kit.IconButton(kit.IconButtonOptions{
+			Palette: v.Palette, Icon: icons.X(), Label: locales.TasksCancel(),
+			OnClick: func() {
+				if v.OnCancel != nil {
+					v.OnCancel(task)
+				}
+			},
 		})
-		if busy {
-			parts.ActionTooltip(c, slot, false, locales.ActionWorking())
-		}
+		cancel.Style(s.TextColor(s.Palette.Danger))
+	case tasks.StateFailed, tasks.StateCancelled:
+		busy := func() bool { return v.busy(task) }
+		slot := parts.ActionSlot()
+		slot.Children(func() {
+			retry := kit.IconButton(kit.IconButtonOptions{
+				Palette: v.Palette, Icon: icons.RefreshCw(), Label: locales.TasksRetry(),
+			})
+			retry.OnClick(func() {
+				if busy() || v.OnRetry == nil {
+					return
+				}
+				v.OnRetry(task, flight.OriginOf(retry))
+			})
+			retry.Disabled(busy)
+		})
+		// The reason hangs on the wrapper: a disabled element's own tip would
+		// not show.
+		slot.Tooltip(func() string {
+			if busy() {
+				return locales.ActionWorking()
+			}
+			return ""
+		})
 	}
 }
 
-// consoleBody is the dock's body: the output of the chosen task.
-func (s *View) consoleBody(c *ui.Context) {
-	task, ok := s.Selected()
-	if !ok {
+// copyCommand copies what the task ran. The command is not drawn beside the log:
+// the task's row in the table already carries it, and a line of it above the
+// output was one more thing to read before the lines that matter.
+func (v *View) copyCommand(task tasks.Snapshot) {
+	if task.Command == "" {
 		return
 	}
-	s.outputBody(c, task)
+	c := ui.Current()
+	kit.IconButton(kit.IconButtonOptions{
+		Palette: v.Palette, Icon: icons.Copy(), Label: locales.CommonCopyCommand(),
+		OnClick: func() {
+			c.WriteClipboard(task.Command)
+			c.Toast(locales.ToastCommandCopied())
+		},
+	})
+}
+
+// consoleSig is what decides the console's shape: which task's console it is,
+// and whether that task has run yet.
+type consoleSig struct {
+	ID    string
+	State tasks.State
+}
+
+// consoleBody is the dock's body: the output of the chosen task.
+func (v *View) consoleBody() {
+	ui.DynamicOn(func() consoleSig {
+		id := v.chosen.Get()
+		if id == "" {
+			return consoleSig{}
+		}
+		task, ok := v.snapshot(id)
+		if !ok {
+			return consoleSig{ID: id}
+		}
+		return consoleSig{ID: id, State: task.State}
+	}, func(sig consoleSig) {
+		if sig.ID == "" {
+			consoleNote(locales.TasksSelectTask())
+			return
+		}
+		if sig.State == tasks.StateQueued {
+			consoleNote(locales.TasksQueuedHint())
+			return
+		}
+		v.outputBody(sig.ID)
+	})
 }
 
 // outputBody is the console's output, or the note that says why there is none.
 // The column is selectable, so every line is one selection: a drag across lines
 // copies them together, which a Selectable per line could not do — each line
 // would be its own selection.
-func (s *View) outputBody(c *ui.Context, task tasks.Snapshot) {
-	t := c.Theme()
+func (v *View) outputBody(id string) {
+	column := ui.Column().Selectable()
 	// No right inset: the console's scrollbar sits on the dock's edge, and the
 	// rows keep the text clear of it instead.
-	ui.Column(c).Fill().MinHeight(0).Selectable().
-		Padding(0, 0, t.Space(2), t.Space(2)).Children(func() {
-		if task.State == tasks.StateQueued {
-			consoleNote(c, locales.TasksQueuedHint())
-			return
-		}
-
-		output := s.taskOutput(task)
-		if s.outputFor != task.ID || !s.outputReady {
-			consoleNote(c, locales.TasksOutputLoading())
-			return
-		}
-		if len(output.Lines) == 0 {
-			consoleNote(c, locales.TasksNoOutput())
-			return
-		}
-
-		if s.logFor != task.ID {
-			s.logFor = task.ID
-			s.log.ScrollToEnd()
-		}
-		if output.Truncated {
-			components.Text(c, locales.TasksOutputTruncated()).FontSize(11).
-				TextColor(t.TextMuted).Padding(0, 0, t.Space(1), t.Space(2))
-		}
-		s.log.FollowEnd = true
-		components.List(c, &s.log, len(output.Lines), func(row int) {
-			line := output.Lines[row]
-			ui.Box(c).FillWidth().Padding(t.Space(0.5), t.Space(2)).Children(func() {
-				ui.RichText(c, ansi.Spans(line.Text, t)...).
-					Font(terminalFont).FontSize(11.5).
-					TextColor(t.Text.Alpha(0.9))
+	column.Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Padding(0, 0, 8, 8))
+	column.Children(func() {
+		// A console kept on screen while a newer sequence loads stays: only a
+		// console that has nothing of this task yet says it is loading.
+		ui.Show(func() bool {
+			return v.outputID.Get() != id || v.loading.Get() && len(v.lines.Get()) == 0
+		}, func() {
+			consoleNote(locales.TasksOutputLoading())
+		}, func() {
+			ui.Show(func() bool { return len(v.lines.Get()) == 0 }, func() {
+				consoleNote(locales.TasksNoOutput())
+			}, func() {
+				v.outputLog()
 			})
-		}).Fill()
+		})
 
 		// Over the log's top corner rather than in a row of its own: a bar above
 		// the output would take a line of it, and the log is the reason the dock
-		// is open. It draws no face of its own — the output behind it is the
-		// point, and a tray there would cover more of it than the glyph does.
-		// The same inset the header's controls keep, so the two columns of
-		// buttons line up on their trailing edge; down from the divider so it
+		// is open. The same inset the header's controls keep, so the two columns
+		// of buttons line up on their trailing edge; down from the divider so it
 		// does not sit on the line.
-		copied := components.IconButton(c, lucide.Copy(), locales.CommonCopyOutput(), components.IconButtonPlain).
-			Absolute().Top(t.Space(1)).Right(t.Space(4))
-		if copied.Clicked() {
-			c.WriteClipboard(outputText(output))
-			c.Toast(locales.ToastOutputCopied())
-		}
+		c := ui.Current()
+		copied := kit.IconButton(kit.IconButtonOptions{
+			Palette: v.Palette, Icon: icons.Copy(), Label: locales.CommonCopyOutput(),
+			OnClick: func() {
+				c.WriteClipboard(v.outputText())
+				c.Toast(locales.ToastOutputCopied())
+			},
+		})
+		copied.Style(s.Position(s.Absolute), s.Top(4), s.Right(16))
 	})
 }
 
-// copyCommand copies what the task ran. The command is not drawn beside the log:
-// the task's row in the table already carries it, and a line of it above the
-// output was one more thing to read before the lines that matter.
-func (s *View) copyCommand(c *ui.Context, task tasks.Snapshot) {
-	if task.Command == "" {
-		return
-	}
-	button := components.IconButton(c, lucide.SquareTerminal(), locales.CommonCopyCommand(), components.IconButtonPlain)
-	if button.Clicked() {
-		c.WriteClipboard(task.Command)
-		c.Toast(locales.ToastCommandCopied())
-	}
+// outputLog is the console's lines, each with its SGR colours kept, following
+// the end as a log does.
+func (v *View) outputLog() {
+	ui.Show(v.truncated, func() {
+		ui.Text(locales.TasksOutputTruncated()).Style(
+			s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Padding(0, 0, 4, 8),
+		)
+	})
+	log := ui.List(v.lines, func(line outputLine) int { return line.Index }, func(line outputLine, _ ui.ListRow) {
+		ui.Box().Style(s.Width(s.Fill), s.Padding(2, 8)).Children(func() {
+			ui.Spans(func() []ui.Span {
+				return ansi.Spans(line.Text, ui.Current().Theme())
+			}).Style(
+				s.Font(terminalFont), s.FontSize(11.5), s.TextColor(s.Palette.Text.Alpha(0.9)),
+			)
+		})
+	})
+	log.FollowEnd()
+	log.Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
 }
 
 // outputText is the console as the clipboard gets it: every line, without the
 // terminal's escape sequences.
-func outputText(output tasks.Output) string {
-	lines := make([]string, len(output.Lines))
-	for i, line := range output.Lines {
-		lines[i] = ansi.Plain(line.Text)
+func (v *View) outputText() string {
+	lines := v.lines.Peek()
+	out := make([]string, len(lines))
+	for i, line := range lines {
+		out[i] = ansi.Plain(line.Text)
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(out, "\n")
 }
 
-func (s *View) taskOutput(task tasks.Snapshot) tasks.Output {
-	if s.outputFor == task.ID {
-		return s.output
-	}
-	return tasks.Output{}
-}
-
-// beginOutput decides whether the selected task's console needs a fetch. It
-// keeps an already displayed console in place while a newer sequence loads,
-// and folds updates that arrive during a fetch into outputWanted.
-func (s *View) BeginOutput(id string, seq int) (request int, fetch bool) {
-	if s.outputFor != id {
-		s.output = tasks.Output{}
-		s.outputFor = id
-		s.outputSeq = 0
-		s.outputWanted = seq
-		s.outputReady = false
-		s.outputLoading = true
-		s.outputRequest++
-		return s.outputRequest, true
-	}
-	if seq > s.outputWanted {
-		s.outputWanted = seq
-	}
-	if s.outputLoading {
-		return s.outputRequest, false
-	}
-	if s.outputReady && s.outputSeq >= s.outputWanted {
-		return s.outputRequest, false
-	}
-	s.outputLoading = true
-	s.outputRequest++
-	return s.outputRequest, true
-}
-
-// finishOutput installs a fetch's result. It reports false for a completion
-// that no longer belongs to the selected task or request, and asks for another
-// fetch when newer output arrived while this one was loading.
-func (s *View) FinishOutput(id string, request int, output tasks.Output) (reload bool) {
-	if s.outputFor != id || s.outputRequest != request {
-		return false
-	}
-	s.output = output
-	s.outputSeq = output.Seq
-	s.outputReady = true
-	s.outputLoading = false
-	return s.outputWanted > s.outputSeq
-}
-
-func consoleNote(c *ui.Context, text string) {
-	t := c.Theme()
-	ui.Column(c).Fill().Center().Padding(12).Children(func() {
-		components.Text(c, text).FontSize(12).TextColor(t.TextMuted).Wrap()
+func consoleNote(text string) {
+	ui.Column().Style(
+		s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(12),
+	).Children(func() {
+		ui.Text(text).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 	})
 }
 
@@ -1120,7 +1364,7 @@ func taskTitle(task tasks.Snapshot) string {
 }
 
 // taskDuration is how long a task ran, or has been running: a running task
-// counts to now, which the frame its status badge keeps asking for refreshes.
+// counts to now, which the binding that shows it keeps asking for.
 func taskDuration(task tasks.Snapshot) string {
 	if task.StartedAt.IsZero() {
 		return ""
@@ -1168,13 +1412,73 @@ func statusLabel(state tasks.State) string {
 	}
 }
 
-func taskKind(kind tasks.Kind, t *ui.Theme) (*ui.SVG, ui.Color) {
+func taskKind(kind tasks.Kind) (*ui.SVG, s.Color) {
 	switch kind {
 	case tasks.KindInstall:
-		return lucide.Download(), t.Success
+		return icons.Download(), s.Palette.Success
 	case tasks.KindUninstall:
-		return lucide.Trash(), t.Danger
+		return icons.Trash(), s.Palette.Danger
 	default:
-		return lucide.CircleArrowUp(), t.Accent
+		return icons.CircleArrowUp(), s.Palette.Accent
 	}
+}
+
+// BeginOutput decides whether the selected task's console needs a fetch. It
+// keeps an already displayed console in place while a newer sequence loads, and
+// folds updates that arrive during a fetch into outputWanted.
+func (v *View) BeginOutput(id string, seq int) (request int, fetch bool) {
+	v.ensure()
+	if v.outputFor != id {
+		v.outputFor = id
+		v.outputSeq = 0
+		v.outputWanted = seq
+		v.outputReady = false
+		v.outputLoading = true
+		v.outputRequest++
+		v.outputID.Set(id)
+		v.lines.Set(nil)
+		v.truncated.Set(false)
+		v.loading.Set(true)
+		return v.outputRequest, true
+	}
+	if seq > v.outputWanted {
+		v.outputWanted = seq
+	}
+	if v.outputLoading {
+		return v.outputRequest, false
+	}
+	if v.outputReady && v.outputSeq >= v.outputWanted {
+		return v.outputRequest, false
+	}
+	v.outputLoading = true
+	v.outputRequest++
+	v.loading.Set(true)
+	return v.outputRequest, true
+}
+
+// FinishOutput installs a fetch's result. It reports false for a completion
+// that no longer belongs to the selected task or request, and asks for another
+// fetch when newer output arrived while this one was loading.
+func (v *View) FinishOutput(id string, request int, output tasks.Output) (reload bool) {
+	if v.outputFor != id || v.outputRequest != request {
+		return false
+	}
+	v.ensure()
+	v.outputSeq = output.Seq
+	v.outputReady = true
+	v.outputLoading = false
+	v.outputID.Set(id)
+	v.lines.Set(outputLines(output.Lines))
+	v.truncated.Set(output.Truncated)
+	v.loading.Set(false)
+	return v.outputWanted > v.outputSeq
+}
+
+// outputLines turns a console's lines into the log's keyed rows.
+func outputLines(lines []tasks.Line) []outputLine {
+	out := make([]outputLine, len(lines))
+	for i, line := range lines {
+		out[i] = outputLine{Index: i, Text: line.Text}
+	}
+	return out
 }

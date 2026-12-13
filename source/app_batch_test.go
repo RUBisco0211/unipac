@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -53,12 +54,18 @@ func batchPackages() []manager.Package {
 // shows the whole selection queued, and a clean run leaves every one succeeded.
 func TestBatchRecordsOneTaskPerPackage(t *testing.T) {
 	app := batchApp(t)
-	var ran []string
+	var (
+		mu  sync.Mutex
+		ran []string
+	)
 	app.action = func(_ context.Context, kind tasks.Kind, pkg manager.Package, _ manager.ActionOptions) (manager.ActionResult, error) {
 		if kind != tasks.KindUpdate {
 			t.Errorf("kind = %q, want an update", kind)
 		}
+		// The batch runs its packages at once, so the record is guarded.
+		mu.Lock()
 		ran = append(ran, pkg.Name)
+		mu.Unlock()
 		return manager.SuccessResult("ok"), nil
 	}
 

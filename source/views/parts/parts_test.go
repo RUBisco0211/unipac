@@ -8,17 +8,17 @@ import (
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
 	"github.com/RUBisco0211/unipac/source/locales"
 	"github.com/RUBisco0211/unipac/source/views/internal/testui"
+	"github.com/RUBisco0211/unipac/source/views/kit"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/theme"
 )
 
 // TestLoadingBarPaints checks the indeterminate bar actually draws something:
 // the sweep is time-based, so the clock is advanced into the middle of a pass.
 func TestLoadingBarPaints(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(theme.Palette(false))
-		box := ui.Box(c).FillWidth().Height(12)
-		LoadingBar(c, box)
+	tt := testui.Render(func() {
+		box := ui.Box().Style(s.Width(s.Fill), s.Height(12))
+		LoadingBar(box)
 	}, 240, 12)
 	tt.Advance(600 * time.Millisecond)
 
@@ -34,6 +34,7 @@ func TestLoadingBarPaints(t *testing.T) {
 	if len(colors) < 2 {
 		t.Fatalf("loading bar painted one colour only: %v", colors)
 	}
+	testui.Settle(t, tt)
 }
 
 // It paints on the box it is given, so a page beside a panel keeps the bar to
@@ -43,16 +44,14 @@ func TestLoadingBarStopsAtItsBox(t *testing.T) {
 		boxWidth = 200
 		window   = 600
 	)
-	tt := ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(theme.Palette(false))
-		ui.Row(c).Fill().Children(func() {
-			content := ui.Column(c).Width(boxWidth).Shrink(0).FillHeight()
-			content.Children(func() {
-				box := ui.Box(c).FillWidth().Height(40)
-				LoadingBar(c, box)
+	tt := testui.Render(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Column().Style(s.Width(boxWidth), s.NoShrink(true), s.Height(s.Fill)).Children(func() {
+				box := ui.Box().Style(s.Width(s.Fill), s.Height(40))
+				LoadingBar(box)
 			})
 			// Beside it, plain page: nothing of the bar may show here.
-			ui.Column(c).Grow(1)
+			ui.Column().Style(s.Grow(1))
 		})
 	}, window, 40)
 	tt.Advance(600 * time.Millisecond)
@@ -72,6 +71,7 @@ func TestLoadingBarStopsAtItsBox(t *testing.T) {
 	if inside == beside {
 		t.Errorf("nothing was painted on the box: %v", inside)
 	}
+	testui.Settle(t, tt)
 }
 
 // The text form names the gaps for a place with no room for badges, in the same
@@ -94,6 +94,8 @@ func TestUnsupportedCapabilities(t *testing.T) {
 	}
 }
 
+// A package's page selects its summary as one paragraph and closes from its own
+// button, which the selection scope does not swallow.
 func TestPackagePageSummarySelects(t *testing.T) {
 	pkg := manager.Package{Name: "ripgrep", Manager: "brew", Version: "14.1.1"}
 	page := &PackagePage{}
@@ -101,8 +103,9 @@ func TestPackagePageSummarySelects(t *testing.T) {
 	// One paragraph that wraps: the summary as a manager sends it.
 	const summary = "ripgrep is a line-oriented search tool that recursively searches the current directory for a regex pattern, respecting .gitignore and skipping hidden and binary files, so it is fast and safe to run in a large repository."
 	page.Apply(pkg, manager.Detail{Summary: summary}, nil)
-	tt := testui.Render(func(c *ui.Context) {
-		page.Build(c, PackagePageOptions{})
+	opts := PackagePageOptions{Palette: kit.PaletteFor(kit.DefaultWash)}
+	tt := testui.Render(func() {
+		page.Build(opts)
 	}, 1024, 740)
 	tt.Frame()
 
@@ -114,10 +117,10 @@ func TestPackagePageSummarySelects(t *testing.T) {
 	if block.H < 24 {
 		t.Fatalf("the summary is one line tall (%.0f): it does not wrap", block.H)
 	}
-	tt.Move(block.X+2, block.Y+block.H/4)
-	tt.Press(block.X+2, block.Y+block.H/4)
-	tt.Move(block.X+200, block.Y+block.H*3/4)
-	tt.Release(block.X+200, block.Y+block.H*3/4)
+	tt.MoveTo(ui.Point{X: block.X + 2, Y: block.Y + block.H/4})
+	tt.Press(ui.Point{X: block.X + 2, Y: block.Y + block.H/4}, 0)
+	tt.MoveTo(ui.Point{X: block.X + 200, Y: block.Y + block.H*3/4})
+	tt.Release(ui.Point{X: block.X + 200, Y: block.Y + block.H*3/4})
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyC)
 	tt.Frame()
@@ -131,7 +134,8 @@ func TestPackagePageSummarySelects(t *testing.T) {
 		t.Fatalf("close: %v", err)
 	}
 	tt.Frame()
-	if page.Open {
+	if page.Open.Peek() {
 		t.Error("the close button did not close the page")
 	}
+	testui.Settle(t, tt)
 }

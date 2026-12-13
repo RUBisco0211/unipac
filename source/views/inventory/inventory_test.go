@@ -1,10 +1,12 @@
 package inventory
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
+	"github.com/egoist/mygo/ui"
 )
 
 // inventoryFixture is minimal on purpose: this package cannot import its own
@@ -135,5 +137,116 @@ func TestSearchMark(t *testing.T) {
 		if got := d.SearchMark(tc.pkg); got != tc.want {
 			t.Errorf("%s: mark = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+// Every method that changes the inventory publishes the change to the signals
+// a page binds, and Bind makes them for a Data built as a literal.
+func TestSignalsFollowTheInventory(t *testing.T) {
+	d := inventoryFixture()
+	s := d.Bind()
+	if got := s.Version.Peek(); got != d.Version {
+		t.Fatalf("version signal = %d, want %d", got, d.Version)
+	}
+	if got := s.ManagersVersion.Peek(); got != d.ManagersVersion {
+		t.Errorf("manager version signal = %d, want %d", got, d.ManagersVersion)
+	}
+	if got := s.Busy.Peek(); got != 0 {
+		t.Errorf("busy signal = %d, want 0", got)
+	}
+	if got := s.Error.Peek(); got != "" {
+		t.Errorf("error signal = %q, want none", got)
+	}
+
+	// A manager change moves both versions; a scan moves the refreshing flag.
+	next := slices.Clone(d.Managers)
+	next[0].Enabled = false
+	d.SetManagers(next, d.Overrides)
+	if s.Version.Peek() != d.Version || s.ManagersVersion.Peek() != d.ManagersVersion {
+		t.Errorf("a manager change left version %d and managers %d", s.Version.Peek(), s.ManagersVersion.Peek())
+	}
+
+	if !d.BeginRefresh() {
+		t.Fatal("the refresh did not start")
+	}
+	if !s.Refreshing.Peek() {
+		t.Error("the refreshing signal stayed false while a scan ran")
+	}
+	d.FinishRefresh(d.Rows, nil, nil)
+	if s.Refreshing.Peek() {
+		t.Error("the refreshing signal stayed true after the scan")
+	}
+
+	// Running an operation is shown per package, so it moves the version too.
+	npm := d.Rows[1]
+	d.BeginTask("update", []manager.Package{npm})
+	if got := s.Busy.Peek(); got != 1 {
+		t.Errorf("busy signal = %d while one package runs, want 1", got)
+	}
+	d.EndTask([]manager.Package{npm})
+	if got := s.Busy.Peek(); got != 0 {
+		t.Errorf("busy signal = %d after the task, want 0", got)
+	}
+}
+
+// A scan's failure reaches the error signal, and a later success clears it.
+func TestErrorSignalFollowsTheScan(t *testing.T) {
+	d := &Data{}
+	s := d.Bind()
+	d.applyRefresh(nil, errors.New("scan failed"), nil)
+	if got := s.Error.Peek(); got != "scan failed" {
+		t.Errorf("error signal = %q, want the scan's failure", got)
+	}
+	d.applyRefresh(nil, nil, nil)
+	if got := s.Error.Peek(); got != "" {
+		t.Errorf("error signal = %q after a good scan, want none", got)
+	}
+	d.applyRefresh(nil, nil, errors.New("cache unreadable"))
+	if got := s.Error.Peek(); got != "cache unreadable" {
+		t.Errorf("error signal = %q, want the cache's failure", got)
+	}
+}
+
+// A page binds the signals once and follows a write without being rebuilt: the
+// tests of a retained view must find nothing read once, no effect that never
+// runs again, and no write from the body.
+func TestSignalsDriveAView(t *testing.T) {
+	d := inventoryFixture()
+	tt := ui.NewTester(func() {
+		sig := d.Bind()
+		ui.Textf("version %d", sig.Version)
+		ui.Textf("busy %d", sig.Busy)
+		ui.Text(func() string {
+			if sig.Refreshing.Get() {
+				return "scanning"
+			}
+			return "idle"
+		})
+	}, 320, 120)
+	tt.Frame()
+	if !tt.HasText("version 1") || !tt.HasText("busy 0") || !tt.HasText("idle") {
+		t.Fatalf("the first frame shows %v", tt.Texts())
+	}
+
+	d.BeginTask("update", []manager.Package{d.Rows[1]})
+	tt.Frame()
+	if !tt.HasText("version 2") || !tt.HasText("busy 1") {
+		t.Errorf("a running task left the view at %v", tt.Texts())
+	}
+
+	d.BeginRefresh()
+	tt.Frame()
+	if !tt.HasText("scanning") {
+		t.Errorf("a scan left the view at %v", tt.Texts())
+	}
+
+	if got := tt.Untracked(); len(got) > 0 {
+		t.Errorf("signals read once, never followed: %v", got)
+	}
+	if got := tt.StaticEffects(); len(got) > 0 {
+		t.Errorf("effects that read no signal: %v", got)
+	}
+	if got := tt.OwnedWrites(); len(got) > 0 {
+		t.Errorf("signals written from a body: %v", got)
 	}
 }

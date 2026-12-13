@@ -3,9 +3,8 @@ module github.com/RUBisco0211/unipac
 go 1.27.3
 
 require (
-	github.com/egoist/mygo v0.10.0
+	github.com/egoist/mygo v1.0.0-beta.12
 	github.com/jmoiron/sqlx v1.4.0
-	github.com/oneo-me/onevra/source v0.2026.19
 	github.com/samber/lo v1.53.0
 	modernc.org/sqlite v1.61.1
 )
