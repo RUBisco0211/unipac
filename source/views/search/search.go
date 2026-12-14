@@ -153,8 +153,8 @@ func (v *View) Build(pal kit.Palette) {
 		v.openKey(key)
 	})
 
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12)).Children(func() {
-		ui.Column().Style(s.NoShrink(true), s.Gap(10), s.Padding(12, 16, 10, 16)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Column().Style(s.NoShrink(true), s.Gap(10), s.Padding(12, 16)).Children(func() {
 			v.toolbar()
 			ui.Show(func() bool { return v.searchError.Get() != "" }, func() {
 				ui.Text(func() string {

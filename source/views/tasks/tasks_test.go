@@ -663,3 +663,67 @@ func TestConsoleCopyActions(t *testing.T) {
 		t.Errorf("the copied output kept its escape sequences: %q", got)
 	}
 }
+
+// The search toolbar sits with equal space above it and below it, matching the
+// package tables.
+func TestSearchToolbarHasSymmetricVerticalMargin(t *testing.T) {
+	v := viewFixture()
+	tt := render(t, v.Build, 1000, 560)
+
+	field, ok := tt.Find(locales.TasksSearchPlaceholder())
+	if !ok {
+		t.Fatalf("the search field is missing: %v", tt.Texts())
+	}
+	header, ok := tt.Find(locales.TableOperation())
+	if !ok {
+		t.Fatalf("the table header is missing: %v", tt.Texts())
+	}
+	topMargin := field.Y
+	bottomMargin := header.Y - (field.Y + field.H)
+	if diff := topMargin - bottomMargin; diff < -1 || diff > 1 {
+		t.Errorf("toolbar top margin = %.1f, bottom margin = %.1f; want equal vertical margins", topMargin, bottomMargin)
+	}
+}
+
+// Every task table column is fixed so dragging a header edge cannot push the
+// rightmost columns outside the viewport.
+func TestColumnsStayFixedWithinViewport(t *testing.T) {
+	v := viewFixture()
+	for _, col := range v.columns() {
+		if !col.Fixed {
+			t.Errorf("column %q has Fixed=false; want Fixed=true so right columns cannot be pushed off-screen", col.ID)
+		}
+	}
+
+	const width = 900
+	tt := render(t, v.Build, width, 560)
+	pkgHeader, ok := tt.Find(locales.TablePackage())
+	if !ok {
+		t.Fatalf("package header is missing: %v", tt.Texts())
+	}
+	startedBefore, ok := tt.Find(locales.TableStarted())
+	if !ok {
+		t.Fatalf("started header is missing: %v", tt.Texts())
+	}
+	if startedBefore.X+startedBefore.W > width {
+		t.Fatalf("started column right edge %.1f exceeds viewport width %d", startedBefore.X+startedBefore.W, width)
+	}
+
+	// Attempt to drag the right edge of the Package header far to the right.
+	edge := ui.Point{X: pkgHeader.X + pkgHeader.W - 1, Y: pkgHeader.Y + pkgHeader.H/2}
+	dragTo := ui.Point{X: edge.X + 400, Y: edge.Y}
+	tt.MoveTo(edge)
+	tt.Press(edge, 0)
+	tt.MoveTo(dragTo)
+	tt.Release(dragTo)
+	tt.Frame()
+
+	startedAfter, ok := tt.Find(locales.TableStarted())
+	if !ok {
+		t.Fatalf("started header disappeared after drag: %v", tt.Texts())
+	}
+	if startedAfter.X != startedBefore.X || startedAfter.X+startedAfter.W > width {
+		t.Errorf("started column moved from X=%.1f to X=%.1f (right=%.1f, viewport=%d)",
+			startedBefore.X, startedAfter.X, startedAfter.X+startedAfter.W, width)
+	}
+}

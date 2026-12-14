@@ -710,7 +710,7 @@ func (v *View) tablePane() {
 func (v *View) toolbar() {
 	ui.Row().Style(
 		s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center),
-		s.Gap(8), s.Wrap(true), s.Padding(12, 16, 10, 16),
+		s.Gap(8), s.Wrap(true), s.Padding(12, 16),
 	).Children(func() {
 		field := kit.TextField(kit.TextFieldOptions{
 			Palette:     v.Palette,
@@ -943,7 +943,7 @@ func (v *View) columns() []ui.TableColumn {
 	// own; the started column carries the duration under it.
 	return []ui.TableColumn{
 		{Title: locales.TableOperation(), ID: "operation", Width: 96, Sortable: true, Fixed: true},
-		{Title: locales.TablePackage(), ID: "package", MinWidth: 132, Sortable: true},
+		{Title: locales.TablePackage(), ID: "package", MinWidth: 132, Sortable: true, Fixed: true},
 		{Title: locales.TableVersion(), ID: "version", Width: 128, Sortable: true, Fixed: true},
 		// The manager cell is a mark and a name, so it needs the width a badge did
 		// not: the longest registered name must not clip beside its icon.

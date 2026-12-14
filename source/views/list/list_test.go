@@ -949,3 +949,24 @@ func TestSearchFieldSelectsItsQueryOnReturn(t *testing.T) {
 		t.Fatalf("query = %q, want x: the old query was not selected", got)
 	}
 }
+
+// The search toolbar sits with equal space above it and below it, matching the
+// tasks page.
+func TestSearchToolbarHasSymmetricVerticalMargin(t *testing.T) {
+	l := &View{Data: fixture()}
+	tt := render(t, l, 900, 500)
+
+	field, ok := tt.Find(locales.PackagesSearchPlaceholder())
+	if !ok {
+		t.Fatalf("the search field is missing: %v", tt.Texts())
+	}
+	header, ok := tt.Find(locales.TablePackage())
+	if !ok {
+		t.Fatalf("the table header is missing: %v", tt.Texts())
+	}
+	topMargin := field.Y
+	bottomMargin := header.Y - (field.Y + field.H)
+	if diff := topMargin - bottomMargin; diff < -1 || diff > 1 {
+		t.Errorf("toolbar top margin = %.1f, bottom margin = %.1f; want equal vertical margins", topMargin, bottomMargin)
+	}
+}

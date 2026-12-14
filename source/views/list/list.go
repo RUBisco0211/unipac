@@ -97,9 +97,9 @@ type View struct {
 // wash's palette, which the shell used for the window before making the page.
 func (l *View) Build(pal kit.Palette) {
 	l.setup(pal)
-	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Gap(12)).Children(func() {
+	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 		// The page inset the toolbar and the table both start from.
-		ui.Column().Style(s.NoShrink(true), s.Gap(10), s.Padding(12, 16, 10, 16)).Children(func() {
+		ui.Column().Style(s.NoShrink(true), s.Gap(10), s.Padding(12, 16)).Children(func() {
 			l.toolbar()
 			ui.Show(func() bool { return l.refreshError.Get() != "" }, func() {
 				ui.Text(l.refreshError).Style(s.FontSize(12), s.TextColor(pal.Danger))
@@ -107,7 +107,7 @@ func (l *View) Build(pal kit.Palette) {
 		})
 		// The bar is painted on the body's own box, so it spans the table and
 		// takes no room: nothing moves when a refresh starts or stops.
-		body := ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Padding(2, 0, 0, 0))
+		body := ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
 		body.Children(func() { l.body() })
 		ui.Watch(l.signals.Refreshing.Get, func(on, _ bool) {
 			if on {
