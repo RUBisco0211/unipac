@@ -4,34 +4,46 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/RUBisco0211/unipac/source/backend/tasks"
 	"github.com/RUBisco0211/unipac/source/backend/util"
 	"github.com/RUBisco0211/unipac/source/locales"
 	"github.com/RUBisco0211/unipac/source/views/internal/testui"
 	"github.com/RUBisco0211/unipac/source/views/inventory"
+	"github.com/RUBisco0211/unipac/source/views/kit"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
-func render(t *testing.T, build func(*ui.Context), w, h int) *ui.Tester {
+// render builds the page in a headless window, in the default wash, and checks
+// when the test ends that the page left nothing reading a signal once, running
+// an effect that never runs again, or writing one from a body.
+func render(t *testing.T, v *View, w, h float32) *ui.Tester {
 	t.Helper()
-	return testui.Render(build, w, h)
+	tt := testui.Render(func() { v.Build(kit.PaletteFor(kit.DefaultWash)) }, w, h)
+	t.Cleanup(func() { testui.Settle(t, tt) })
+	return tt
 }
+
+// settle runs the frames a dialog's transition takes.
+func settle(tt *ui.Tester) { tt.Advance(300 * time.Millisecond) }
 
 func fixture() *inventory.Data { return testui.Data() }
 
 func settingsFixture() *View {
 	return &View{
-		Data:      fixture(),
-		AutoScan:  true,
-		logLevel:  "info",
-		levels:    []string{"debug", "info", "warn", "error"},
-		language:  "",
-		languages: []string{"en", "zh-CN"},
-		theme:     "",
-		accent:    "",
-		accents:   []string{"", "blue", "purple", "pink", "green", "graphite"},
+		Data:       fixture(),
+		AutoScan:   true,
+		logLevel:   "info",
+		levels:     []string{"debug", "info", "warn", "error"},
+		language:   "",
+		languages:  []string{"en", "zh-CN"},
+		theme:      "",
+		background: "",
+		backgrounds: []string{
+			"amber", "mist", "sand", "slate", "paper",
+		},
 		notify: Notify{
 			Enabled:   true,
 			Install:   Outcome{Success: true, Failure: true},
@@ -46,7 +58,7 @@ func settingsFixture() *View {
 		about: inventory.About{
 			Version:    "0.2.0",
 			Go:         "1.27.3",
-			Modules:    []string{"MyGo 0.7.4", "Onevra 2026.16"},
+			Modules:    []string{"MyGo 1.0.0-beta.12"},
 			DataDir:    "/Users/me/Library/Application Support/com.rubisco.unipac",
 			Repository: "https://github.com/RUBisco0211/unipac",
 		},
@@ -67,8 +79,7 @@ func choose(t *testing.T, tt *ui.Tester, title string) {
 // category per manager under the next. The general category is the one showing
 // when the page opens, because it holds what a user changes most.
 func TestSettingsShowsItsCategories(t *testing.T) {
-	s := settingsFixture()
-	tt := render(t, s.Build, 1200, 900)
+	tt := render(t, settingsFixture(), 1200, 900)
 
 	for _, want := range []string{
 		locales.NavSettings(), locales.NavManagers(),
@@ -81,8 +92,8 @@ func TestSettingsShowsItsCategories(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		locales.SettingsAppearance(), locales.SettingsAccent(), locales.SettingsLanguage(),
-		locales.SettingsStartupScan(), locales.SettingsNotifications(), locales.SettingsLogLevel(),
+		locales.SettingsAppearance(), locales.SettingsBackground(), locales.SettingsLanguage(),
+		locales.SettingsStartupScan(), locales.SettingsLogLevel(), locales.SettingsProxy(),
 	} {
 		if !tt.HasText(want) {
 			t.Errorf("the general category is missing %q in %v", want, tt.Texts())
@@ -97,8 +108,7 @@ func TestSettingsShowsItsCategories(t *testing.T) {
 // category at a time, which is what keeps a manager's path field off screen
 // while the user is elsewhere.
 func TestSettingsCategoryReplacesTheContent(t *testing.T) {
-	s := settingsFixture()
-	tt := render(t, s.Build, 1200, 900)
+	tt := render(t, settingsFixture(), 1200, 900)
 
 	choose(t, tt, locales.SettingsTasks())
 	if !tt.HasText(locales.SettingsHistory()) {
@@ -115,14 +125,15 @@ func TestSettingsCategoryReplacesTheContent(t *testing.T) {
 }
 
 // The search field reaches every category at once, which is the reason a manager
-// fact and an app setting share one surface: "executable" finds the three
-// managers' path fields without knowing which page they are on.
+// fact and an app setting share one surface: "executable" finds the managers'
+// path fields without knowing which page they are on.
 func TestSearchReachesTheManagers(t *testing.T) {
-	s := settingsFixture()
-	tt := render(t, s.Build, 1200, 900)
+	tt := render(t, settingsFixture(), 1200, 900)
 
-	s.search.Query = "executable"
-	tt.Frame()
+	if err := tt.Click(locales.SettingsSearch()); err != nil {
+		t.Fatalf("focus the search: %v", err)
+	}
+	tt.Type("executable")
 	if !tt.HasText(locales.SettingsManagerExecutable()) {
 		t.Fatalf("the search did not reach the manager rows: %v", tt.Texts())
 	}
@@ -135,13 +146,10 @@ func TestSearchReachesTheManagers(t *testing.T) {
 		t.Errorf("a row that does not match is showing: %v", tt.Texts())
 	}
 
-	// Choosing a category is how the search is left.
-	choose(t, tt, locales.SettingsGeneral())
-	if s.search.Query != "" {
-		t.Errorf("the query survived a category choice: %q", s.search.Query)
-	}
+	// Escape leaves the search, and the categories come back.
+	tt.Key(0, ui.KeyEscape)
 	if !tt.HasText(locales.SettingsAppearance()) {
-		t.Errorf("the chosen category is not showing: %v", tt.Texts())
+		t.Errorf("the search was not cleared: %v", tt.Texts())
 	}
 }
 
@@ -151,7 +159,7 @@ func TestSettingsLogLevelReachesBackend(t *testing.T) {
 	var got string
 	s.OnSetLogLevel = func(level string) { got = level }
 
-	tt := render(t, s.Build, 1200, 900)
+	tt := render(t, s, 1200, 900)
 	// The trigger shows the current level; clicking it opens the popup.
 	if err := tt.Click(locales.LogLevelInfo()); err != nil {
 		t.Fatalf("open the level select: %v", err)
@@ -172,8 +180,8 @@ func TestSettingsLanguageReachesBackend(t *testing.T) {
 	var got string
 	s.OnSetLanguage = func(tag string) { got = tag }
 
-	tt := render(t, s.Build, 1200, 900)
-	if err := tt.Click(locales.SettingsLanguageSystem()); err != nil {
+	tt := render(t, s, 1200, 900)
+	if err := tt.Click(systemLanguageLabel("")); err != nil {
 		t.Fatalf("open the language select: %v", err)
 	}
 	tt.Frame()
@@ -197,7 +205,7 @@ func TestSettingsAppearanceReachesBackend(t *testing.T) {
 	var got string
 	s.OnSetTheme = func(value string) { got = value }
 
-	tt := render(t, s.Build, 1200, 900)
+	tt := render(t, s, 1200, 900)
 	if !tt.HasText(locales.AppearanceLight()) {
 		t.Errorf("the current appearance is not shown: %v", tt.Texts())
 	}
@@ -221,7 +229,7 @@ func TestSettingsAppearanceSystemIsEmpty(t *testing.T) {
 	var got string
 	s.OnSetTheme = func(value string) { got = value }
 
-	tt := render(t, s.Build, 1200, 900)
+	tt := render(t, s, 1200, 900)
 	if err := tt.Click(locales.AppearanceSystem()); err != nil {
 		t.Fatalf("open the appearance select: %v", err)
 	}
@@ -238,37 +246,60 @@ func TestSettingsAppearanceSystemIsEmpty(t *testing.T) {
 	}
 }
 
-// The theme color is a choice from the palette the backend offers, and it
-// reaches the backend like every other choice in the category.
-func TestSettingsAccentReachesBackend(t *testing.T) {
+// The background is a choice among the washes the backend offers, each drawn with
+// the color it names, and it reaches the backend like every other choice in the
+// category — as a signal, because both windows draw the wash the moment it
+// changes.
+func TestSettingsBackgroundReachesBackend(t *testing.T) {
 	s := settingsFixture()
 	var got string
-	s.OnSetAccent = func(value string) { got = value }
+	s.OnSetBackground = func(value string) { got = value }
 
-	tt := render(t, s.Build, 1200, 900)
-	if !tt.HasText(locales.SettingsAccent()) {
-		t.Fatalf("the accent row is missing: %v", tt.Texts())
-	}
-	// The trigger shows the saved color; clicking it opens the palette.
-	if err := tt.Click(locales.AccentDefault()); err != nil {
-		t.Fatalf("open the accent choice: %v", err)
-	}
-	tt.Frame()
-	for _, want := range []string{locales.AccentBlue(), locales.AccentPurple(), locales.AccentGraphite()} {
+	tt := render(t, s, 1200, 900)
+	for _, want := range []string{
+		locales.SettingsBackground(),
+		locales.BackgroundAmber(), locales.BackgroundMist(), locales.BackgroundSand(), locales.BackgroundSlate(), locales.BackgroundPaper(),
+	} {
 		if !tt.HasText(want) {
-			t.Errorf("the palette is missing %q: %v", want, tt.Texts())
+			t.Errorf("the background row is missing %q: %v", want, tt.Texts())
 		}
 	}
-	if err := tt.Click(locales.AccentBlue()); err != nil {
-		t.Fatalf("choose a color: %v", err)
+
+	if err := tt.Click(locales.BackgroundMist()); err != nil {
+		t.Fatalf("choose a background: %v", err)
 	}
 	tt.Frame()
-	if got != "blue" {
-		t.Fatalf("accent sent %q, want blue", got)
+	if got != "mist" {
+		t.Fatalf("background sent %q, want mist", got)
 	}
-	// The page keeps the choice, which is what both windows read as they draw.
-	if s.Accent() != "blue" {
-		t.Errorf("the page did not keep the color: %q", s.Accent())
+	// The wash is a signal both windows read, so the change shows at once rather
+	// than on the write's answer.
+	if s.BackgroundSig().Peek() != "mist" {
+		t.Errorf("the wash is %q, want mist", s.BackgroundSig().Peek())
+	}
+	// One choice is what the page reports, and a save's answer keeps it.
+	if s.Background() != "mist" {
+		t.Errorf("the page did not keep the wash: %q", s.Background())
+	}
+	s.EndSave(nil, Snapshot{Background: "mist"})
+	if s.Background() != "mist" {
+		t.Errorf("the save put the wash back: %q", s.Background())
+	}
+
+	// The surface is painted from the wash's palette, which only a remake
+	// changes: a change made elsewhere — the other window, a save that answered
+	// with another wash — repaints it rather than waiting for the next build.
+	before := len(tt.Remakes())
+	s.BackgroundSig().Set("sand")
+	tt.Frame()
+	remade := false
+	for _, remake := range tt.Remakes()[before:] {
+		if remake.Remade() {
+			remade = true
+		}
+	}
+	if !remade {
+		t.Error("the surface kept the wash it was made in")
 	}
 }
 
@@ -282,7 +313,7 @@ func TestSettingsNotificationsArePerOperation(t *testing.T) {
 		gotKind, gotSucceeded, gotOn = kind, succeeded, on
 	}
 
-	tt := render(t, s.Build, 1200, 900)
+	tt := render(t, s, 1200, 900)
 	choose(t, tt, locales.SettingsNotifications())
 
 	for _, want := range []string{
@@ -325,6 +356,17 @@ func TestSettingsNotificationsArePerOperation(t *testing.T) {
 	if s.Notifies(tasks.KindUninstall, false) {
 		t.Error("the backend's answer did not turn the uninstall switch off")
 	}
+	// The boxes show what the answer said, which is what the signals are for.
+	tt.Frame()
+	if got := s.outcomes[tasks.KindUninstall].failure.Peek(); got {
+		t.Error("the uninstall failure box kept its old value")
+	}
+	wantLabel := locales.SettingsNotifyOutcome(locales.TasksKindUninstall(), locales.SettingsNotifyFailure())
+	if box, ok := tt.AccessByRole(ui.RoleCheckBox, wantLabel); !ok {
+		t.Errorf("missing checkbox %q", wantLabel)
+	} else if box.Checked {
+		t.Errorf("checkbox %q is still checked after backend turned it off", wantLabel)
+	}
 }
 
 // The master switch is the first row, and off means nothing is announced: the
@@ -334,7 +376,7 @@ func TestNotificationsMasterSwitch(t *testing.T) {
 	var got bool
 	s.OnSetNotifyEnabled = func(on bool) { got = on }
 
-	tt := render(t, s.Build, 1200, 900)
+	tt := render(t, s, 1200, 900)
 	choose(t, tt, locales.SettingsNotifications())
 	master, ok := tt.Find(locales.SettingsNotifyMaster())
 	if !ok {
@@ -359,8 +401,27 @@ func TestNotificationsMasterSwitch(t *testing.T) {
 	}
 }
 
-// About is what a bug report needs: the build, and where the app keeps what it
-// writes.
+// Every switch under the master one is read-only while it is off: the choices
+// are kept, not forgotten, so turning notifications back on restores them.
+func TestNotificationsSwitchOffSilencesTheChoices(t *testing.T) {
+	s := settingsFixture()
+	s.notify.Enabled = false
+	tt := render(t, s, 1200, 900)
+	choose(t, tt, locales.SettingsNotifications())
+
+	label := locales.SettingsNotifyOutcome(locales.TasksKindUpdate(), locales.SettingsNotifySuccess())
+	info, ok := tt.AccessNamed(label)
+	if !ok {
+		t.Fatalf("%q is not on screen: %v", label, tt.Texts())
+	}
+	if !info.Disabled {
+		t.Error("a choice under the master switch is read while it is off")
+	}
+	if !info.Checked {
+		t.Error("the saved choice was forgotten rather than kept")
+	}
+}
+
 // About shows the build and where it keeps its files, and the updater's rows
 // follow what this copy can do: a build that cannot replace itself offers no
 // switches and says why.
@@ -374,15 +435,7 @@ func TestAboutShowsTheBuild(t *testing.T) {
 		{
 			"an updatable build",
 			true,
-			[]string{
-				"0.2.0",
-				// The row is titled Go and carries the version alone, so the
-				// runtime's "go" prefix is not repeated beside it.
-				locales.AboutGo(), "1.27.3",
-				"MyGo", "0.7.4",
-				"Onevra", "2026.16",
-				locales.AboutAutoCheck(), locales.AboutAutoDownload(),
-			},
+			[]string{locales.AboutAutoCheck(), locales.AboutAutoDownload()},
 			[]string{locales.AboutUpdatesUnavailable()},
 		},
 		{
@@ -396,21 +449,28 @@ func TestAboutShowsTheBuild(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := settingsFixture()
 			s.updatesEnabled = tc.updatesEnabled
-			tt := render(t, s.Build, 1200, 900)
-			choose(t, tt, locales.SettingsAbout())
-
+			tt := render(t, s, 1200, 900)
 			for _, want := range tc.want {
 				if !tt.HasText(want) {
-					t.Errorf("missing %q in the About category: %v", want, tt.Texts())
+					t.Errorf("missing %q in the General category: %v", want, tt.Texts())
 				}
 			}
 			for _, absent := range tc.absent {
 				if tt.HasText(absent) {
-					t.Errorf("%q is shown in the About category: %v", absent, tt.Texts())
+					t.Errorf("%q is shown in the General category: %v", absent, tt.Texts())
 				}
 			}
-			// The places are on every build: the folder and the repository.
-			for _, want := range []string{s.about.DataDir, s.about.Repository} {
+
+			choose(t, tt, locales.SettingsAbout())
+			for _, want := range []string{
+				"0.2.0",
+				// The row is titled Go and carries the version alone, so the
+				// runtime's "go" prefix is not repeated beside it.
+				locales.AboutGo(), "1.27.3",
+				"MyGo", "1.0.0-beta.12",
+				// The places are on every build: the folder and the repository.
+				s.about.DataDir, s.about.Repository,
+			} {
 				if !tt.HasText(want) {
 					t.Errorf("missing %q in the About category: %v", want, tt.Texts())
 				}
@@ -428,7 +488,7 @@ func TestAboutOpensItsPlaces(t *testing.T) {
 	s.OnOpenPath = func(path string) { opened = append(opened, path) }
 	s.OnOpenURL = func(url string) { openedURLs = append(openedURLs, url) }
 
-	tt := render(t, s.Build, 1200, 900)
+	tt := render(t, s, 1200, 900)
 	choose(t, tt, locales.SettingsAbout())
 	// The folder's path is the link itself, shown under ~ and opened whole.
 	if err := tt.Click(util.ShortPath(s.about.DataDir)); err != nil {
@@ -451,7 +511,7 @@ func TestAboutOpensItsPlaces(t *testing.T) {
 // says it did.
 func TestAboutCopiesDiagnostics(t *testing.T) {
 	s := settingsFixture()
-	tt := render(t, s.Build, 1200, 900)
+	tt := render(t, s, 1200, 900)
 	choose(t, tt, locales.SettingsAbout())
 	if err := tt.Click(locales.AboutCopy()); err != nil {
 		t.Fatalf("click copy: %v", err)
@@ -481,23 +541,22 @@ func TestAboutCopiesDiagnostics(t *testing.T) {
 	}
 }
 
-// The updater sits in About beside the version it changes: the way to ask now,
-// and the two preferences its own window offers too, which is why the page reads
-// them from the updater rather than from the config.
-func TestAboutChecksForUpdates(t *testing.T) {
+// The updater sits in General beside the behavior it belongs to: the way to ask
+// now, and the two preferences its own window offers too, which is why the page
+// reads them from the updater rather than from the config.
+func TestGeneralChecksForUpdates(t *testing.T) {
 	s := settingsFixture()
 	checks := 0
 	autoCheck := true
 	s.OnCheckUpdates = func() { checks++ }
 	s.OnSetAutoCheck = func(on bool) { autoCheck = on }
 
-	tt := render(t, s.Build, 1200, 900)
-	choose(t, tt, locales.SettingsAbout())
+	tt := render(t, s, 1200, 900)
 	for _, want := range []string{
 		locales.AboutCheckUpdates(), locales.AboutAutoCheck(), locales.AboutAutoDownload(),
 	} {
 		if !tt.HasText(want) {
-			t.Fatalf("missing %q in About: %v", want, tt.Texts())
+			t.Fatalf("missing %q in General: %v", want, tt.Texts())
 		}
 	}
 
@@ -509,7 +568,7 @@ func TestAboutChecksForUpdates(t *testing.T) {
 		t.Errorf("the button asked %d times, want once", checks)
 	}
 
-	// A switch reports the value it moved to, which arrives in the next build.
+	// A switch reports the value it moved to, and the box shows it.
 	if err := tt.Click(locales.AboutAutoCheckToggle()); err != nil {
 		t.Fatalf("click the check switch: %v", err)
 	}
@@ -517,14 +576,16 @@ func TestAboutChecksForUpdates(t *testing.T) {
 	if autoCheck {
 		t.Error("the switch sent on, want off")
 	}
+	if tt.Checked(locales.AboutAutoCheckToggle()) {
+		t.Error("the switch drew on after it was turned off")
+	}
 }
 
 // The update window offers the same two switches, so a change there arrives at
 // the page instead of waiting for the next launch.
-func TestAboutTakesTheUpdatersPreferences(t *testing.T) {
+func TestGeneralTakesTheUpdatersPreferences(t *testing.T) {
 	s := settingsFixture()
-	tt := render(t, s.Build, 1200, 900)
-	choose(t, tt, locales.SettingsAbout())
+	tt := render(t, s, 1200, 900)
 
 	if s.SetUpdatePreferences(true, false) {
 		t.Error("the same answer asked for a frame")
@@ -537,14 +598,14 @@ func TestAboutTakesTheUpdatersPreferences(t *testing.T) {
 	}
 	// The page draws what it was told, not what it was built with.
 	tt.Frame()
-	if !tt.HasText(locales.AboutAutoDownloadToggle()) {
-		t.Errorf("the switch is gone after the change: %v", tt.Texts())
+	if tt.Checked(locales.AboutAutoCheckToggle()) {
+		t.Error("the check switch drew the old value")
+	}
+	if !tt.Checked(locales.AboutAutoDownloadToggle()) {
+		t.Error("the install switch did not follow the updater")
 	}
 }
 
-// A build that cannot replace itself — a development build, a copy run from the
-// disk image — keeps the button, whose window says why, and offers no switch: the
-// updater would never check, so the switches would answer nothing.
 // Clearing the history asks once in its own dialog, and only the dialog's
 // confirm reaches the backend: the button opens the question, nothing else.
 func TestClearHistoryAsksInADialog(t *testing.T) {
@@ -552,12 +613,12 @@ func TestClearHistoryAsksInADialog(t *testing.T) {
 	s := settingsFixture()
 	s.OnClearHistory = func() { cleared++ }
 
-	tt := render(t, s.Build, 1200, 900)
+	tt := render(t, s, 1200, 900)
 	choose(t, tt, locales.SettingsTasks())
 	if err := tt.Click(locales.SettingsClearHistory()); err != nil {
 		t.Fatalf("click: %v", err)
 	}
-	tt.Frame()
+	settle(tt)
 	if cleared != 0 {
 		t.Fatal("the button cleared without asking")
 	}
@@ -569,18 +630,18 @@ func TestClearHistoryAsksInADialog(t *testing.T) {
 	if err := tt.Click(locales.CommonCancel()); err != nil {
 		t.Fatalf("cancel: %v", err)
 	}
-	tt.Frame()
+	settle(tt)
 	if tt.HasText(locales.SettingsClearHistoryMessage()) {
 		t.Error("the dialog stayed open after keeping the history")
 	}
 	if err := tt.Click(locales.SettingsClearHistory()); err != nil {
 		t.Fatalf("click again: %v", err)
 	}
-	tt.Frame()
+	settle(tt)
 	if err := tt.Click(locales.SettingsClearHistoryConfirm()); err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
-	tt.Frame()
+	settle(tt)
 	if cleared != 1 {
 		t.Fatalf("cleared %d times, want 1", cleared)
 	}
@@ -593,7 +654,7 @@ func TestClearHistoryAsksInADialog(t *testing.T) {
 // app's settings and the managers' overrides are one config file.
 func TestFailedSaveSaysSo(t *testing.T) {
 	s := settingsFixture()
-	tt := render(t, s.Build, 1200, 900)
+	tt := render(t, s, 1200, 900)
 
 	s.BeginSave()
 	tt.Frame()
@@ -602,20 +663,32 @@ func TestFailedSaveSaysSo(t *testing.T) {
 	if !tt.HasText(locales.SettingsSaveError("permission denied")) {
 		t.Errorf("the failure is not shown: %v", tt.Texts())
 	}
+
+	// The next write opens over it, since the page is about to report that one.
+	s.BeginSave()
+	tt.Frame()
+	if tt.HasText(locales.SettingsSaveError("permission denied")) {
+		t.Errorf("the last failure stayed: %v", tt.Texts())
+	}
 }
 
 // Revert puts the controls back on what the backend last reported: a write that
-// answered installs its answer through here, and a refused path edit must not
-// stay on screen as if it had been saved. It says nothing about the error line —
+// answered installs its answer through here, and a refused change must not stay
+// on screen as if it had been saved. It says nothing about the error line —
 // that is the write's outcome, which EndSave owns.
 func TestRevertRestoresTheSavedState(t *testing.T) {
 	s := settingsFixture()
 	s.notify.Enabled = false
 	s.theme = "dark"
+	s.background = "mist"
 
-	s.Revert(Snapshot{AutoScan: true, Notify: Notify{Enabled: true}, Theme: ""})
-	if !s.notify.Enabled || s.theme != "" {
-		t.Fatalf("controls = notifications %v theme %q, want the snapshot's", s.notify.Enabled, s.theme)
+	s.Revert(Snapshot{AutoScan: true, Background: "sand", Notify: Notify{Enabled: true}, Theme: ""})
+	if !s.notify.Enabled || s.theme != "" || s.background != "sand" {
+		t.Fatalf("controls = notifications %v theme %q background %q, want the snapshot's",
+			s.notify.Enabled, s.theme, s.background)
+	}
+	if got := s.BackgroundSig().Peek(); got != "sand" {
+		t.Errorf("the wash signal is %q, want sand", got)
 	}
 }
 
@@ -624,9 +697,9 @@ func TestRevertRestoresTheSavedState(t *testing.T) {
 func TestSettingsProxyIsADraft(t *testing.T) {
 	s := settingsFixture()
 	var got []string
-	s.OnSetProxy = func(value string) { got = append(got, value); s.proxy = value; s.proxyDraft = value }
+	s.OnSetProxy = func(value string) { got = append(got, value) }
 
-	tt := render(t, s.Build, 1200, 900)
+	tt := render(t, s, 1200, 900)
 	if !tt.HasText(locales.SettingsProxy()) {
 		t.Fatalf("the proxy row is missing: %v", tt.Texts())
 	}
@@ -635,7 +708,7 @@ func TestSettingsProxyIsADraft(t *testing.T) {
 	}
 
 	// Typing alone sends nothing.
-	s.proxyDraft = "http://127.0.0.1:7890"
+	s.proxyDraft.Set("http://127.0.0.1:7890")
 	tt.Frame()
 	if len(got) != 0 {
 		t.Fatalf("typing sent %v", got)
@@ -652,8 +725,9 @@ func TestSettingsProxyIsADraft(t *testing.T) {
 
 	// A write that answers with another value puts the field back.
 	s.EndSave(nil, Snapshot{Proxy: ""})
-	if s.proxyDraft != "" || s.proxy != "" {
-		t.Errorf("field = %q saved = %q, want both empty", s.proxyDraft, s.proxy)
+	tt.Frame()
+	if s.proxyDraft.Peek() != "" || s.proxy != "" {
+		t.Errorf("field = %q saved = %q, want both empty", s.proxyDraft.Peek(), s.proxy)
 	}
 }
 
@@ -665,7 +739,22 @@ func TestSettingsProxyOffersTheSystems(t *testing.T) {
 	var got string
 	s.OnSetProxy = func(value string) { got = value }
 
-	tt := render(t, s.Build, 1200, 900)
+	tt := render(t, s, 1200, 900)
+	// The button stays short: the address it fills in is its tip, not its text.
+	if !tt.HasText(locales.SettingsProxyUseSystem()) {
+		t.Errorf("the button does not show its own label: %v", tt.Texts())
+	}
+	if tt.HasText(locales.SettingsProxyUseSystem() + ": " + s.systemProxy) {
+		t.Errorf("the button shows the address in its text: %v", tt.Texts())
+	}
+	if err := tt.Hover(locales.SettingsProxyUseSystem()); err != nil {
+		t.Fatalf("hover the button: %v", err)
+	}
+	tt.Advance(2 * time.Second)
+	if !tt.HasText(s.systemProxy) {
+		t.Errorf("the address is not in the tip: %v", tt.Texts())
+	}
+
 	if err := tt.Click(locales.SettingsProxyUseSystem()); err != nil {
 		t.Fatalf("click: %v", err)
 	}
@@ -675,18 +764,22 @@ func TestSettingsProxyOffersTheSystems(t *testing.T) {
 	}
 }
 
-// Without a system proxy the button would offer nothing, so it sends nothing.
+// Without a system proxy the button would offer nothing, so it is off rather than
+// filling the field with an empty answer.
 func TestSettingsProxyWithoutASystemOne(t *testing.T) {
 	s := settingsFixture()
 	s.systemProxy = ""
 	var got string
 	s.OnSetProxy = func(value string) { got = value }
 
-	tt := render(t, s.Build, 1200, 900)
-	if err := tt.Click(locales.SettingsProxyUseSystem()); err != nil {
-		t.Fatalf("click: %v", err)
+	tt := render(t, s, 1200, 900)
+	info, ok := tt.AccessNamed(locales.SettingsProxyUseSystem())
+	if !ok {
+		t.Fatalf("the button is missing: %v", tt.Texts())
 	}
-	tt.Frame()
+	if !info.Disabled {
+		t.Fatal("a button with nothing to offer is offered")
+	}
 	if got != "" {
 		t.Fatalf("a button with nothing to offer sent %q", got)
 	}

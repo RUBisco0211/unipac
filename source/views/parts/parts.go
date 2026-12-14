@@ -1,7 +1,8 @@
 // Package parts holds the presentational pieces the pages share: package table
 // columns and cells, badges, the loading bar, placeholders, row action slots,
 // separators and the labels a task's kind or message gets. Nothing here keeps
-// state; a part is built, drawn and forgotten.
+// state; a part is made once and forgotten, and what moves is read by a
+// binding.
 package parts
 
 import (
@@ -12,66 +13,41 @@ import (
 	"github.com/RUBisco0211/unipac/source/backend/tasks"
 	"github.com/RUBisco0211/unipac/source/locales"
 	"github.com/RUBisco0211/unipac/source/views/inventory"
+	"github.com/RUBisco0211/unipac/source/views/kit"
 	"github.com/RUBisco0211/unipac/source/views/uiassets"
+	"github.com/RUBisco0211/unipac/source/views/uiassets/icons"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
 )
-
-// accentColors is what each theme color Settings offers draws in: the light
-// frame's accent, and the one the dark frame lifts it to, which is how Onevra
-// keeps its own accent legible on a dark surface.
-var accentColors = map[string]struct{ light, dark ui.Color }{
-	"blue":     {ui.Hex("#2f6feb"), ui.Hex("#7aa7ff")},
-	"purple":   {ui.Hex("#7a4ff2"), ui.Hex("#b39bff")},
-	"pink":     {ui.Hex("#d63384"), ui.Hex("#f58ac2")},
-	"green":    {ui.Hex("#0f7a52"), ui.Hex("#6ecf9f")},
-	"graphite": {ui.Hex("#4b5563"), ui.Hex("#9aa3ae")},
-}
-
-// AccentColor is the color a saved theme color draws in, and false for the
-// toolkit's own accent — what an empty or unknown choice shows.
-func AccentColor(id string, dark bool) (ui.Color, bool) {
-	pair, ok := accentColors[id]
-	if !ok {
-		return ui.Color{}, false
-	}
-	if dark {
-		return pair.dark, true
-	}
-	return pair.light, true
-}
 
 // markNote annotates a package's name with what the page knows about it. A mark
 // and a word, not a pill: this says something about the name rather than giving
 // the row a label of its own.
-func markNote(c *ui.Context, mark inventory.Mark) {
-	t := c.Theme()
+func markNote(mark inventory.Mark) {
 	var icon *ui.SVG
 	var text string
-	var color ui.Color
+	var color s.Color
 	switch mark {
 	case inventory.MarkInstalled:
-		icon, text, color = lucide.Check(), locales.SearchInstalled(), t.Success
+		icon, text, color = icons.Check(), locales.SearchInstalled(), s.Palette.Success
 	case inventory.MarkUpdate:
-		icon, text, color = lucide.CircleArrowUp(), locales.SearchUpdateAvailable(), t.Accent
+		icon, text, color = icons.CircleArrowUp(), locales.SearchUpdateAvailable(), s.Palette.Accent
 	default:
 		return
 	}
-	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-		components.Icon(c, icon).Size(12, 12).TextColor(color)
-		components.Text(c, text).FontSize(12).TextColor(color)
+	ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+		ui.Icon(icon).Style(s.Size(12), s.NoShrink(true), s.TextColor(color))
+		ui.Text(text).Style(s.FontSize(12), s.TextColor(color))
 	})
 }
 
 // TitleButton builds an icon button in the title bar. Every one of them sits in
 // the same box, so the tasks button and a page's own line up: the button is
 // square around its glyph, and the box keeps its height off the row's.
-func TitleButton(c *ui.Context, icon *ui.SVG, label string) ui.Element {
-	t := c.Theme()
+func TitleButton(p kit.Palette, icon *ui.SVG, label string) ui.Element {
 	var button ui.Element
-	ui.Box(c).Shrink(0).Width(t.Space(8)).Height(t.Space(7)).Center().Children(func() {
-		button = components.IconButton(c, icon, label, components.IconButtonPlain)
+	ui.Box().Style(s.NoShrink(true), s.Width(32), s.Height(28), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		button = kit.IconButton(kit.IconButtonOptions{Palette: p, Icon: icon, Label: label})
 	})
 	return button
 }
@@ -81,12 +57,15 @@ func TitleButton(c *ui.Context, icon *ui.SVG, label string) ui.Element {
 // artwork at a row's size — smaller than the settings sidebar draws it, because
 // a row is denser than a navigation item — and a manager without one shows its
 // name alone.
-func ManagerLabel(c *ui.Context, id, label string) {
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-		if logo := uiassets.ManagerLogo(id); logo != nil {
-			ui.Image(c, logo).Size(14, 14).Fit(ui.Contain).Radius(14 * .2).Shrink(0)
+func ManagerLabel(id, label string) {
+	logo := uiassets.ManagerLogo(id)
+	ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+		if logo != nil {
+			ui.Image(func() ui.ImageSource { return logo }).Fit(ui.Contain).Style(
+				s.Width(14), s.Height(14), s.Radius(2.8), s.NoShrink(true),
+			)
 		}
-		components.Text(c, label).SingleLine()
+		ui.Text(label).Style(s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 	})
 }
 
@@ -97,21 +76,20 @@ func ManagerLabel(c *ui.Context, id, label string) {
 // the window, not the box it is built in: a page with a side panel had the bar
 // run under the panel. Painting on the box keeps it within the page's share by
 // construction, and it takes no room, as before.
-func LoadingBar(c *ui.Context, e ui.Element) {
-	t := c.Theme()
+func LoadingBar(e ui.Element) {
 	e.Draw(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 0 {
 			return
 		}
 		// Keep the bar moving on its own; nothing else asks for these frames.
-		p.AnimationFrameRate(60)
+		p.RepaintNext()
 		const (
 			height = 2
 			span   = 0.28 // the highlight's share of the width
 			period = 1.2  // seconds per sweep
 		)
 		track := ui.Rect{X: r.X, Y: r.Y, W: r.W, H: height}
-		p.Fill(track, t.Border.Alpha(0.35), 0)
+		p.Fill(track, s.Palette.Border.Alpha(0.35), 0)
 		seconds := float64(p.Now().UnixNano()) / 1e9
 		phase := math.Mod(seconds, period) / period
 		width := r.W * span
@@ -122,18 +100,19 @@ func LoadingBar(c *ui.Context, e ui.Element) {
 		// element was moved onto the box to fix.
 		start, end := max(r.X, x), min(r.X+r.W, x+width)
 		if end > start {
-			p.Fill(ui.Rect{X: start, Y: r.Y, W: end - start, H: height}, t.Accent, 0)
+			p.Fill(ui.Rect{X: start, Y: r.Y, W: end - start, H: height}, s.Palette.Accent, 0)
 		}
 	})
 }
 
 // Placeholder fills a page with a centred icon and a line of text.
-func Placeholder(c *ui.Context, text string) {
-	t := c.Theme()
-	ui.Column(c).Fill().Center().Gap(t.Space(3)).Padding(24).Children(func() {
-		components.Icon(c, lucide.Package).Size(t.Space(10), t.Space(10)).
-			TextColor(t.TextMuted.Alpha(0.5))
-		components.Text(c, text).TextColor(t.TextMuted)
+func Placeholder[V ui.StringValue](text V) {
+	ui.Column().Style(
+		s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center),
+		s.Gap(12), s.Padding(24),
+	).Children(func() {
+		ui.Icon(icons.Package()).Style(s.Size(40), s.NoShrink(true), s.TextColor(s.Palette.TextMuted.Alpha(0.5)))
+		ui.Text(text).Style(s.TextColor(s.Palette.TextMuted))
 	})
 }
 
@@ -144,7 +123,7 @@ func Fields() []ui.TableColumn {
 		{Title: locales.TablePackage(), ID: "name", MinWidth: 180, Sortable: true, Fixed: true},
 		{Title: locales.TableInstalled(), ID: "version", Width: 100, Fixed: true},
 		{Title: locales.TableLatest(), ID: "latest", Width: 100, Fixed: true},
-		{Title: locales.TableManager(), ID: "manager", Width: 108, Sortable: true, Fixed: true, Align: ui.Center},
+		{Title: locales.TableManager(), ID: "manager", Width: 108, Sortable: true, Fixed: true, Align: s.Center},
 	}
 }
 
@@ -163,42 +142,47 @@ var SearchFieldIndex = []int{0, 2, 3}
 // element, so a page can hang what it alone offers off the same one, such as
 // its context menu; an unknown field builds nothing and returns an empty
 // element.
-func Cell(c *ui.Context, pkg manager.Package, field int, managerName func(string) string, mark inventory.Mark) ui.Element {
-	t := c.Theme()
+func Cell(pkg manager.Package, field int, managerName func(string) string, mark inventory.Mark) ui.Element {
 	switch field {
 	case 0:
-		return ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.Package).Size(16, 16).TextColor(t.TextMuted)
-			ui.Column(c).Gap(1).Children(func() {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					components.Tooltip(c, components.Text(c, pkg.Name).SingleLine(), pkg.Name)
-					markNote(c, mark)
+		return ui.Row().Style(s.Gap(8), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+			ui.Icon(icons.Package()).Style(s.Size(16), s.NoShrink(true), s.TextColor(s.Palette.TextMuted))
+			ui.Column().Style(s.Gap(1), s.MinWidth(0)).Children(func() {
+				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+					ui.Text(pkg.Name).Style(
+						s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+					).Tooltip(pkg.Name)
+					markNote(mark)
 				})
 				description := pkg.Description
 				if description == "" {
 					description = locales.TableNoDescription()
 				}
-				components.Tooltip(c, components.Text(c, description).SingleLine().TextColor(t.TextMuted), description)
+				ui.Text(description).Style(
+					s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.TextColor(s.Palette.TextMuted),
+				).Tooltip(description)
 			})
 		})
 	case 1:
-		return VersionMark(c, pkg.Version)
+		return VersionMark(pkg.Version)
 	case 2:
 		latest := pkg.LatestVersion
 		if latest == "" {
 			latest = pkg.Version
 		}
-		color := t.TextMuted
+		color := s.Palette.TextMuted
 		if pkg.Outdated {
-			color = t.Accent
+			color = s.Palette.Accent
 		}
-		return ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.GitBranch).Size(14, 14).TextColor(color)
+		return ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Icon(icons.GitBranch()).Style(s.Size(14), s.NoShrink(true), s.TextColor(color))
 			version := OrDash(latest)
-			components.Tooltip(c, components.Text(c, version).SingleLine().TextColor(color), version)
+			ui.Text(version).Style(
+				s.SingleLine(true), s.Ellipsis("…"), s.TextColor(color),
+			).Tooltip(version)
 		})
 	case 3:
-		ManagerLabel(c, pkg.Manager, managerName(pkg.Manager))
+		ManagerLabel(pkg.Manager, managerName(pkg.Manager))
 	}
 	return ui.Element{}
 }
@@ -207,12 +191,13 @@ func Cell(c *ui.Context, pkg manager.Package, field int, managerName func(string
 // installed version in a row, and a manager's own version on its settings page.
 // It keeps the tooltip, because a version is read at a glance and checked only
 // when something looks wrong.
-func VersionMark(c *ui.Context, version string) ui.Element {
-	t := c.Theme()
-	return ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-		components.Icon(c, lucide.Tag).Size(14, 14).TextColor(t.TextMuted)
+func VersionMark(version string) ui.Element {
+	return ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+		ui.Icon(icons.Tag()).Style(s.Size(14), s.NoShrink(true), s.TextColor(s.Palette.TextMuted))
 		value := OrDash(version)
-		components.Tooltip(c, components.Text(c, value).SingleLine().TextColor(t.TextMuted), value)
+		ui.Text(value).Style(
+			s.SingleLine(true), s.Ellipsis("…"), s.TextColor(s.Palette.TextMuted),
+		).Tooltip(value)
 	})
 }
 
@@ -226,21 +211,21 @@ func OrDash(value string) string {
 
 // ActionSlot wraps a control that may be disabled. MyGo shows no tooltip
 // anchored on a disabled element, so the reason hangs on the wrapper instead.
-func ActionSlot(c *ui.Context) ui.Element {
-	return ui.Row(c).Shrink(0).AlignItems(ui.Center)
+func ActionSlot() ui.Element {
+	return ui.Row().Style(s.NoShrink(true), s.Align(s.Center))
 }
 
 // ActionTooltip explains a disabled action; an enabled one needs no reason.
-func ActionTooltip(c *ui.Context, slot ui.Element, enabled bool, reason string) {
+func ActionTooltip(slot ui.Element, enabled bool, reason string) {
 	if enabled || reason == "" {
 		return
 	}
-	components.Tooltip(c, slot, reason)
+	slot.Tooltip(reason)
 }
 
 // Divider is a hairline rule between sections.
-func Divider(c *ui.Context) {
-	ui.Box(c).FillWidth().Height(1).Shrink(0).Background(c.Theme().Border.Alpha(.5))
+func Divider() {
+	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.NoShrink(true), s.Background(s.Palette.Border.Alpha(0.5)))
 }
 
 // TaskMessage shows the one message UniPac writes itself in the window's
@@ -301,15 +286,29 @@ func Capabilities(caps manager.Capabilities) []Capability {
 // CapabilityBadges shows what a manager offers, one badge per capability: a check
 // in green for what it does and a cross in red for what it does not, so a gap is
 // visible at a glance instead of read out of a sentence.
-func CapabilityBadges(c *ui.Context, caps manager.Capabilities) {
-	ui.Row(c).FillWidth().Gap(6).Wrap().Children(func() {
+func CapabilityBadges(caps manager.Capabilities) {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
 		for _, item := range Capabilities(caps) {
-			tone, icon := components.BadgeSuccess, lucide.Check()
-			if !item.Supported {
-				tone, icon = components.BadgeDanger, lucide.X()
-			}
-			components.Badge(c, item.Name, components.BadgeOptions{Tone: tone, Icon: icon})
+			capabilityBadge(item.Name, item.Supported)
 		}
+	})
+}
+
+// capabilityBadge is one pill: its mark and its word, in the colour that says
+// whether the manager offers it.
+func capabilityBadge(name string, supported bool) {
+	bg, fg, icon := s.Palette.Success.Alpha(0.14), s.Palette.Success, icons.Check()
+	if !supported {
+		bg, fg, icon = s.Palette.Danger.Alpha(0.16), s.Palette.Danger, icons.X()
+	}
+	ui.Box().Style(
+		s.Direction(s.Horizontal), s.Height(18), s.Padding(0, 7), s.Radius(9), s.NoShrink(true),
+		s.Align(s.Center), s.Justify(s.Center), s.Gap(4),
+		s.Background(bg), s.TextColor(fg),
+		s.FontSize(11), s.FontWeight(s.Semibold),
+	).Children(func() {
+		ui.Icon(icon).Style(s.Size(11), s.NoShrink(true))
+		ui.Text(name).Style(s.SingleLine(true))
 	})
 }
 
@@ -329,17 +328,17 @@ func UnsupportedCapabilities(caps manager.Capabilities) string {
 	return locales.SettingsUnsupported(strings.Join(missing, locales.CommonListSeparator()))
 }
 
-// SearchField binds a page's search box and makes a field the user comes back
-// to select what is already in it, so typing replaces the old query instead of
-// landing in the middle of it. The page keeps the handle and the focus it saw
-// last build; the handle also lets the page select the query itself, as the
-// version picker does when it opens again.
-func SearchField(c *ui.Context, box ui.Element, focus *ui.Handle, wasFocused *bool, hasText bool) ui.Element {
-	box = box.Bind(focus)
-	focused := box.Focused()
-	if focused && !*wasFocused && hasText {
-		focus.SelectAll(c)
-	}
-	*wasFocused = focused
+// SearchField makes a page's search box select what it already holds when the
+// focus arrives, so typing replaces the old query instead of landing in the
+// middle of it. value is the query the box is bound to.
+func SearchField(box *ui.TextInputElement, value *ui.Signal[string]) *ui.TextInputElement {
+	box.OnFocus(func(focused bool) {
+		if !focused {
+			return
+		}
+		if n := len([]rune(value.Peek())); n > 0 {
+			box.SetTextSelection(0, n)
+		}
+	})
 	return box
 }

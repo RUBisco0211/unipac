@@ -8,7 +8,6 @@ import (
 	"github.com/RUBisco0211/unipac/source/views"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
-	updaternative "github.com/egoist/mygo/plugins/updater/native"
 )
 
 func main() {
@@ -17,7 +16,7 @@ func main() {
 	// no webview to offer an update. It checks in the background ten seconds
 	// after launch and then once a day; builds that cannot update themselves,
 	// such as a development build, never check.
-	mygo.Use(updaternative.Plugin)
+	mygo.Use(updater.Plugin)
 	mygo.App.SetMenu(appMenu(updater.AvailableVersion()))
 	// The menu is rebuilt when a check finds a version, so the item says which
 	// one is waiting; installing or skipping it leaves the item plain again.

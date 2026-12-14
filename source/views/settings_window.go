@@ -1,5 +1,5 @@
-// The settings window: Onevra's settings surface in a window of its own, beside
-// the window that lists packages.
+// The settings window: the settings surface in a window of its own, beside the
+// window that lists packages.
 //
 // Settings are a config file the user changes now and then, not a place to
 // browse packages from, so they do not take a page in the main window. A window
@@ -9,8 +9,9 @@ package views
 
 import (
 	"github.com/RUBisco0211/unipac/source/locales"
+	"github.com/RUBisco0211/unipac/source/views/kit"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/shells/plain"
 )
 
 // showSettings brings up the settings window, creating it the first time it is
@@ -23,51 +24,41 @@ import (
 // the surface's own state, such as the chosen category, lives on the page and
 // survives the window.
 func (u *UI) showSettings() {
-	if u.settingsShell == nil {
-		u.settingsShell = plain.NewShell(plain.ShellOptions{
-			Title:     locales.NavSettings(),
-			Theme:     u.theme,
-			StateKey:  "settings",
-			Width:     720,
-			Height:    600,
-			MinWidth:  420,
-			MinHeight: 400,
-			// The surface names itself in its sidebar's heading, so the strip
-			// above it would otherwise say "Settings" twice, 48 points apart. An
-			// empty leading slot keeps the strip draggable and the native window
-			// title, which the window menu reads, unchanged.
-			HeaderLeading: func(*ui.Context) {},
-			// The surface runs to the window's top edge, so the window's controls
-			// sit on the surface rather than on a band of background above it.
-			// The surface's own heading row is the clearance they need.
-			ContentBehindHeader: true,
-			Content:             u.settingsContent,
-			Toasts:              toastOptions,
-		})
-		u.settingsShell.Window().OnClosed(func() { u.settingsShell = nil })
+	if u.settings == nil {
+		return
 	}
-	win := u.settingsShell.Window()
+	if u.settingsWin == nil {
+		// SettingsWindowOptions hands the shell the wash it is given; the wash
+		// is a setting the user changes in this very window, so the view is made
+		// here instead, following the page's signal.
+		options := kit.SettingsWindowOptions(locales.NavSettings(), kit.WindowShellOptions{
+			Vibrancy: true,
+			StateKey: "settings",
+		})
+		options.Content = ui.View(u.settingsView)
+		win := mygo.NewWindow(options)
+		win.OnClosed(func() { u.settingsWin = nil })
+		u.settingsWin = win
+	}
+	win := u.settingsWin
 	win.Show()
 	win.Focus()
 }
 
-// settingsContent is the settings window's content: the surface alone, running
-// behind the window's drag strip. The shell supplies the theme and the drag
-// behaviour, so the page brings only its categories.
-func (u *UI) settingsContent(c *ui.Context) {
-	if u.settings == nil {
-		return
-	}
-	// The page cannot know what chrome sits over its top: the window does.
-	u.settings.TopInset = plain.HeaderHeight(c)
-	u.settings.Build(c)
-}
-
-// invalidateSettings repaints the settings window when it is open, which is what
-// moves the package counts a refresh changed and what a manager's save publishes
-// through.
-func (u *UI) invalidateSettings() {
-	if u.settingsShell != nil {
-		u.settingsShell.Window().Invalidate()
-	}
+// settingsView makes the settings window as the wash changes: the shell in that
+// wash, with the page's own surface under it. The surface draws the title of the
+// category showing in its card, so the shell leaves out its header band and the
+// surface keeps the room the window controls need.
+func (u *UI) settingsView() {
+	ui.DynamicOn(u.wash.Get, func(wash string) {
+		kit.NewWindowShell(kit.WindowShellOptions{
+			Wash:     wash,
+			Vibrancy: true,
+			StateKey: "settings",
+			AtTop:    true,
+			Content: func() {
+				u.settings.Build(kit.PaletteFor(wash))
+			},
+		})
+	})
 }

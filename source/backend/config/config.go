@@ -29,16 +29,13 @@ type Config struct {
 	// Theme is the appearance chosen in Settings: ThemeLight, ThemeDark, or ""
 	// to follow the system.
 	Theme string `json:"theme,omitempty"`
-	// Accent is the theme color chosen in Settings, one of Accents; "" keeps the
-	// toolkit's own accent.
-	Accent string `json:"accent,omitempty"`
+	// Background is the wash chosen in Settings, one of Backgrounds; "" is the
+	// default, which is what a file written before the setting existed has.
+	Background string `json:"background,omitempty"`
 	// Proxy is the proxy every command and registry request goes through, such
 	// as "http://127.0.0.1:7890"; "" follows the environment the app was started
 	// with.
 	Proxy string `json:"proxy,omitempty"`
-	// HoldToConfirm is nil in a config written before the setting existed, which
-	// behaves like true: the destructive confirmations hold rather than click.
-	HoldToConfirm *bool `json:"hold_to_confirm,omitempty"`
 	// Notify is which finished operations are announced, one switch per task
 	// kind. Its fields are nil in a config written before the setting was split,
 	// which is what Notifies falls back on.
@@ -47,12 +44,6 @@ type Config struct {
 	// It is read when Notify has nothing to say and dropped on the next write, so
 	// the file converges on the per-operation switches.
 	Notifications *bool `json:"notifications,omitempty"`
-}
-
-// HoldsToConfirm reports whether a destructive confirmation is a hold rather
-// than a click.
-func (c Config) HoldsToConfirm() bool {
-	return c.HoldToConfirm == nil || *c.HoldToConfirm
 }
 
 // Notify is what the app announces: each finished operation by how it ended, and
@@ -292,56 +283,67 @@ func SetAutoScan(on bool) error {
 	return nil
 }
 
-// SetHoldToConfirm saves whether destructive confirmations hold or click.
-func SetHoldToConfirm(on bool) error {
-	cfg := Instance
-	cfg.HoldToConfirm = &on
-	if err := Save(cfg); err != nil {
-		return err
-	}
-	Instance = cfg
-	return nil
-}
-
 // The appearances Settings offers, the empty one following the system.
 const (
 	ThemeLight = "light"
 	ThemeDark  = "dark"
 )
 
-// The theme colors Settings offers, the empty one keeping the toolkit's accent.
+// The washes Settings offers, each a gradient the interface draws behind the
+// window and a set of colors it derives from it: five restrained presets, each
+// one a light and a dark pair. A value from an older build still opens a window:
+// the wash it no longer has falls back to the default.
 const (
-	AccentDefault  = ""
-	AccentBlue     = "blue"
-	AccentPurple   = "purple"
-	AccentPink     = "pink"
-	AccentGreen    = "green"
-	AccentGraphite = "graphite"
+	BackgroundAmber = "amber"
+	BackgroundMist  = "mist"
+	BackgroundSand  = "sand"
+	BackgroundSlate = "slate"
+	BackgroundPaper = "paper"
 )
 
-// Accents is the theme colors Settings offers, in the order the choice shows
-// them. It is the source of the list: the interface draws the colors, and this
-// is what it asks for.
-func Accents() []string {
-	return []string{AccentDefault, AccentBlue, AccentPurple, AccentPink, AccentGreen, AccentGraphite}
+// DefaultBackground is the wash a config that names none is drawn with: a file
+// written before the setting existed, or one whose setting was cleared. It is
+// the brand's amber, the one the app opens in.
+const DefaultBackground = BackgroundAmber
+
+// Backgrounds is the washes Settings offers, in the order the choice shows them.
+// It is the source of the list: the interface draws the presets, and this is what
+// it asks for.
+func Backgrounds() []string {
+	return []string{
+		BackgroundAmber,
+		BackgroundMist,
+		BackgroundSand,
+		BackgroundSlate,
+		BackgroundPaper,
+	}
 }
 
-// AccentChosen reports whether value is one of the theme colors this build
-// knows.
-func AccentChosen(value string) bool {
-	return slices.Contains(Accents(), value)
+// BackgroundChosen reports whether value is one of the washes this build knows.
+func BackgroundChosen(value string) bool {
+	return slices.Contains(Backgrounds(), value)
 }
 
-// SetAccent saves the theme color, "" for the toolkit's own. Applying it to the
+// EffectiveBackground is the wash to draw: the saved one when this build has
+// it, and the default otherwise — a config that names none, or one written by a
+// build whose presets are gone.
+func (c Config) EffectiveBackground() string {
+	if !BackgroundChosen(c.Background) {
+		return DefaultBackground
+	}
+	return c.Background
+}
+
+// SetBackground saves the wash; "" goes back to the default. Applying it to the
 // running windows is the caller's job: the palette is rebuilt every frame. A
 // value the app does not know is rejected rather than saved, so a hand edit or a
-// stale client cannot leave a color the interface cannot draw.
-func SetAccent(value string) error {
-	if !AccentChosen(value) {
-		return fmt.Errorf("unknown accent: %q", value)
+// stale client cannot leave a preset the interface cannot draw.
+func SetBackground(value string) error {
+	if value != "" && !BackgroundChosen(value) {
+		return fmt.Errorf("unknown background: %q", value)
 	}
 	cfg := Instance
-	cfg.Accent = value
+	cfg.Background = value
 	if err := Save(cfg); err != nil {
 		return err
 	}

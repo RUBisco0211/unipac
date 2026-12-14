@@ -200,22 +200,44 @@ func TestMissingConfigLeavesNoCopy(t *testing.T) {
 	}
 }
 
-// Holding to confirm is on unless a config says otherwise, so a file written
-// before the setting existed keeps the safer answer.
-func TestHoldToConfirmDefaultsOn(t *testing.T) {
-	useTempRoot(t)
-	if !Instance.HoldsToConfirm() {
-		t.Fatal("a fresh config does not hold to confirm")
+// A config written by a version that had an accent color and a hold-to-confirm
+// switch loads without a word: both settings are gone, the file keeps the rest,
+// and the wash falls back to the default.
+func TestLegacyAccentAndHoldToConfirmLoadCleanly(t *testing.T) {
+	dir := t.TempDir()
+	util.AppRoot = dir
+	legacy := `{
+		"log": {"level": "debug"},
+		"theme": "dark",
+		"accent": "blue",
+		"hold_to_confirm": false
+	}`
+	if err := os.WriteFile(filepath.Join(dir, "unipac.json"), []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if err := SetHoldToConfirm(false); err != nil {
-		t.Fatalf("set: %v", err)
+	if err := Init(); err != nil {
+		t.Fatalf("init: %v", err)
 	}
-	loaded, err := Load()
+	if Instance.Log.Level != "debug" || Instance.Theme != ThemeDark {
+		t.Fatalf("the settings that remain were dropped: %+v", Instance)
+	}
+	if got := Instance.Background; got != "" {
+		t.Fatalf("background = %q, want the empty default of a file without the setting", got)
+	}
+	if got := Instance.EffectiveBackground(); got != DefaultBackground {
+		t.Fatalf("effective background = %q, want %q", got, DefaultBackground)
+	}
+
+	// Writing a setting drops the two the app no longer has.
+	if err := SetBackground(BackgroundSand); err != nil {
+		t.Fatalf("background: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "unipac.json"))
 	if err != nil {
-		t.Fatalf("reload: %v", err)
+		t.Fatal(err)
 	}
-	if loaded.HoldsToConfirm() {
-		t.Error("the saved off was lost")
+	if strings.Contains(string(raw), "accent") || strings.Contains(string(raw), "hold_to_confirm") {
+		t.Fatalf("the file still writes the settings the app dropped: %s", raw)
 	}
 }
 
@@ -335,44 +357,72 @@ func TestOneNotificationSwitchMigratesToAllOperations(t *testing.T) {
 	}
 }
 
-// The theme color is saved and survives a reload; a color the build does not
-// know is rejected, so a hand edit cannot leave one the interface cannot draw.
-func TestSetAccentRoundTrip(t *testing.T) {
+// The wash is saved and survives a reload; a preset the build does not know is
+// rejected, so a hand edit cannot leave one the interface cannot draw.
+func TestSetBackgroundRoundTrip(t *testing.T) {
 	useTempRoot(t)
 
-	if err := SetAccent(AccentBlue); err != nil {
-		t.Fatalf("accent: %v", err)
+	if err := SetBackground(BackgroundSand); err != nil {
+		t.Fatalf("background: %v", err)
 	}
 	loaded, err := Load()
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
-	if loaded.Accent != AccentBlue {
-		t.Fatalf("accent = %q, want blue", loaded.Accent)
+	if loaded.Background != BackgroundSand {
+		t.Fatalf("background = %q, want sand", loaded.Background)
+	}
+	if got := loaded.EffectiveBackground(); got != BackgroundSand {
+		t.Fatalf("effective background = %q, want sand", got)
 	}
 
-	if err := SetAccent(AccentDefault); err != nil {
-		t.Fatalf("default accent: %v", err)
+	if err := SetBackground(""); err != nil {
+		t.Fatalf("default background: %v", err)
 	}
-	if Instance.Accent != "" {
-		t.Fatalf("accent = %q, want the empty default", Instance.Accent)
+	if Instance.Background != "" {
+		t.Fatalf("background = %q, want the empty default", Instance.Background)
+	}
+	if got := Instance.EffectiveBackground(); got != DefaultBackground {
+		t.Fatalf("effective background = %q, want %q", got, DefaultBackground)
 	}
 
-	if err := SetAccent("chartreuse"); err == nil {
-		t.Fatal("an unknown accent was saved")
+	if err := SetBackground("chartreuse"); err == nil {
+		t.Fatal("an unknown background was saved")
 	}
-	if Instance.Accent != "" {
-		t.Fatalf("the rejected color replaced the running one: %q", Instance.Accent)
+	if Instance.Background != "" {
+		t.Fatalf("the rejected preset replaced the running one: %q", Instance.Background)
 	}
-	// Every offered color is one the build knows, and the default comes first.
-	accents := Accents()
-	if len(accents) == 0 || accents[0] != AccentDefault {
-		t.Fatalf("accents = %v, want the default first", accents)
+	// Every offered preset is one the build knows, and the default is among them.
+	backgrounds := Backgrounds()
+	if len(backgrounds) != 5 {
+		t.Fatalf("backgrounds = %v, want the five presets", backgrounds)
 	}
-	for _, value := range accents {
-		if !AccentChosen(value) {
+	for _, value := range backgrounds {
+		if !BackgroundChosen(value) {
 			t.Errorf("%q is offered but not known", value)
 		}
+	}
+	if !BackgroundChosen(DefaultBackground) {
+		t.Errorf("the default %q is not offered", DefaultBackground)
+	}
+}
+
+// A preset an older build saved and this one no longer has opens the default
+// window rather than a wash the interface cannot draw.
+func TestLegacyBackgroundFallsBackToTheDefault(t *testing.T) {
+	useTempRoot(t)
+
+	cfg := Instance
+	cfg.Background = "meadow"
+	if err := Save(cfg); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	loaded, err := Load()
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if got := loaded.EffectiveBackground(); got != DefaultBackground {
+		t.Fatalf("effective background = %q, want %q", got, DefaultBackground)
 	}
 }
 

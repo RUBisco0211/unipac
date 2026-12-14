@@ -1,6 +1,7 @@
 package views
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -11,24 +12,52 @@ import (
 	"github.com/RUBisco0211/unipac/source/views/flight"
 	"github.com/RUBisco0211/unipac/source/views/internal/testui"
 	"github.com/RUBisco0211/unipac/source/views/inventory"
+	"github.com/RUBisco0211/unipac/source/views/kit"
 	"github.com/RUBisco0211/unipac/source/views/list"
+	"github.com/RUBisco0211/unipac/source/views/search"
 	"github.com/RUBisco0211/unipac/source/views/settings"
 	taskspage "github.com/RUBisco0211/unipac/source/views/tasks"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
 )
 
-func render(t *testing.T, build func(*ui.Context), w, h int) *ui.Tester {
+func render(t *testing.T, build func(), w, h float32) *ui.Tester {
 	t.Helper()
 	return testui.Render(build, w, h)
 }
 
-func uiWithRunningTasks() *UI {
+// testWindow is a window over the shared fixtures, wired as New wires one but
+// without the service a native window needs: the pages read the inventory, the
+// task list and the settings page, and every action is a callback a test does
+// not exercise.
+func testWindow(t *testing.T) *UI {
+	t.Helper()
+	data := testui.Data()
 	u := &UI{
-		data:    testui.Data(),
-		history: []Page{PagePackages},
+		data:            data,
+		inv:             data.Bind(),
+		page:            ui.NewSignal(PagePackages),
+		history:         ui.NewSignalFunc([]Page{PagePackages}, samePages),
+		cursor:          ui.NewSignal(0),
+		backDisabled:    ui.NewSignal(true),
+		forwardDisabled: ui.NewSignal(true),
+		sideWidth:       ui.NewSignal[float32](kit.SidebarDefault),
+		quitOpen:        ui.NewSignal(false),
+		toasts:          ui.NewSignal(0),
 	}
-	u.tasks = &taskspage.View{SelectedIndex: -1}
+	u.installed = &list.View{Data: data, AllowRemove: true}
+	u.outdated = &list.View{Data: data, OutdatedOnly: true}
+	u.search = &search.View{Data: data}
+	u.tasks = &taskspage.View{Data: data, Console: dock.State{Label: locales.TasksResizePanel()}}
+	u.tasks.Apply(testui.Tasks())
+	u.settings = settings.New(wiredService{background: kit.DefaultWash}, data)
+	u.wash = u.settings.BackgroundSig()
+	return u
+}
+
+func uiWithRunningTasks(t *testing.T) *UI {
+	t.Helper()
+	u := testWindow(t)
 	list := testui.Tasks()
 	// Two running tasks, one queued and one failed: the badges count running
 	// tasks only.
@@ -51,8 +80,8 @@ func exactText(tt *ui.Tester, want string) bool {
 }
 
 func TestSidebarBadgesCountOutdatedAndRunning(t *testing.T) {
-	u := uiWithRunningTasks()
-	tt := render(t, u.left, 260, 520)
+	u := uiWithRunningTasks(t)
+	tt := render(t, func() { u.sidebar(kit.DefaultWash) }, 260, 520)
 
 	// One outdated package in the fixture (typescript), and three running
 	// tasks (the fixture's plus the one made running and the one added).
@@ -62,40 +91,42 @@ func TestSidebarBadgesCountOutdatedAndRunning(t *testing.T) {
 	if !exactText(tt, "3") {
 		t.Errorf("running task badge missing: %v", tt.Texts())
 	}
+	testui.Settle(t, tt)
 }
 
 func TestTasksButtonShowsBadgeAndNavigates(t *testing.T) {
-	u := uiWithRunningTasks()
-	tt := render(t, u.windowTitle, 700, 48)
-	// The button's rectangle is only known after its first layout.
-	tt.Frame()
+	u := uiWithRunningTasks(t)
+	tt := render(t, func() {
+		ui.Row().Style(s.Gap(8)).Children(func() { u.headerActions(kit.DefaultWash) })
+	}, 700, 48)
 
 	if !exactText(tt, "3") {
-		t.Errorf("title bar badge missing: %v", tt.Texts())
+		t.Errorf("header badge missing: %v", tt.Texts())
 	}
-	if u.jobTarget.W <= 0 {
-		t.Fatal("the tasks button rectangle was not recorded")
+	if u.tasksButton.Bounds().W <= 0 {
+		t.Fatal("the tasks button was not laid out")
 	}
 	if err := tt.Click(locales.NavTasks()); err != nil {
 		t.Fatalf("click: %v", err)
 	}
 	tt.Frame()
-	if u.page != PageTasks {
-		t.Fatalf("page = %v, want tasks", u.page)
+	if u.page.Peek() != PageTasks {
+		t.Fatalf("page = %v, want tasks", u.page.Peek())
 	}
 }
 
 func TestFlightMovesToTasksButton(t *testing.T) {
-	u := &UI{jobTarget: ui.Rect{X: 700, Y: 20, W: 28, H: 28}}
-	u.jobFlight.ToTasks(flight.Origin{X: 100, Y: 300}, u.jobTarget)
+	u := &UI{}
+	tt := ui.NewTester(func() {
+		root := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
+		root.Children(func() { u.jobFlight.Draw(root) })
+	}, 800, 560)
+	tt.Frame()
+
+	u.jobFlight.ToTasks(flight.Origin{X: 100, Y: 300}, ui.Rect{X: 700, Y: 20, W: 28, H: 28})
 	if !u.jobFlight.Active() {
 		t.Fatal("the flight did not start")
 	}
-
-	tt := ui.NewTester(func(c *ui.Context) {
-		root := ui.Column(c).Fill()
-		root.Children(func() { u.jobFlight.Draw(c, root) })
-	}, 800, 560)
 	tt.Frame()
 
 	start, ok := tt.Find(locales.TasksFlight())
@@ -125,18 +156,22 @@ func TestFlightMovesToTasksButton(t *testing.T) {
 }
 
 // The badges are derived state: a refresh or a task change shows on the next
-// frame without reopening the window.
+// frame without the window being asked for one.
 func TestSidebarBadgesFollowState(t *testing.T) {
-	u := uiWithRunningTasks()
-	tt := render(t, u.left, 260, 520)
+	u := uiWithRunningTasks(t)
+	tt := render(t, func() { u.sidebar(kit.DefaultWash) }, 260, 520)
 
 	if !exactText(tt, "1") || !exactText(tt, "3") {
 		t.Fatalf("initial badges missing: %v", tt.Texts())
 	}
 
 	// The outdated package became current; the running badge stays where it was.
-	for i := range u.data.Rows {
-		u.data.Rows[i].Outdated = false
+	rows := slices.Clone(u.data.Rows)
+	for i := range rows {
+		rows[i].Outdated = false
+	}
+	if again := u.data.FinishRefresh(rows, nil, nil); again {
+		t.Fatal("a scan nobody asked for was queued")
 	}
 	tt.Frame()
 	if exactText(tt, "1") {
@@ -152,6 +187,7 @@ func TestSidebarBadgesFollowState(t *testing.T) {
 	if !exactText(tt, "1") {
 		t.Errorf("running task badge did not decrease: %v", tt.Texts())
 	}
+	testui.Settle(t, tt)
 }
 
 // Notifications fire for a task that just finished, not for history loaded
@@ -187,39 +223,85 @@ func TestFinishedTasksOnlyTransitions(t *testing.T) {
 }
 
 func TestSidebarSwitchesPage(t *testing.T) {
-	u := &UI{}
-	tt := render(t, u.left, 240, 400)
+	u := testWindow(t)
+	tt := render(t, func() { u.sidebar(kit.DefaultWash) }, 240, 400)
 
-	if u.page != PagePackages {
-		t.Fatalf("initial page = %v, want packages", u.page)
+	if u.page.Peek() != PagePackages {
+		t.Fatalf("initial page = %v, want packages", u.page.Peek())
 	}
 	if err := tt.Click(locales.NavOutdated()); err != nil {
 		t.Fatalf("click: %v", err)
 	}
 	tt.Frame()
-	if u.page != PageOutdated {
-		t.Fatalf("page after click = %v, want outdated", u.page)
+	if u.page.Peek() != PageOutdated {
+		t.Fatalf("page after click = %v, want outdated", u.page.Peek())
 	}
 }
 
-// uiWithPages is a window whose content area can switch between the two list
-// pages, which is enough to exercise the page transition.
-func uiWithPages() *UI {
-	u := &UI{data: testui.Data(), history: []Page{PagePackages}, page: PagePackages}
-	u.installed = &list.View{Data: u.data, AllowRemove: true}
-	u.outdated = &list.View{Data: u.data, OutdatedOnly: true}
-	return u
+// The card's header names the page, and its arrows replay the visits: back is
+// disabled at the start of the history and forward at its end.
+func TestHeaderNamesThePageAndReplaysHistory(t *testing.T) {
+	u := testWindow(t)
+	tt := render(t, func() {
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			u.historyButtons(kit.DefaultWash)
+			ui.Text(u.title)
+			u.headerActions(kit.DefaultWash)
+		})
+	}, 700, 48)
+
+	if !tt.HasText(locales.NavPackages()) || !tt.HasText(locales.NavTasks()) {
+		t.Fatalf("the header lost its parts: %v", tt.Texts())
+	}
+	if !u.backDisabled.Peek() || !u.forwardDisabled.Peek() {
+		t.Fatal("the arrows started enabled in a fresh history")
+	}
+	// A disabled arrow takes no click, so a fresh history stays put.
+	if err := tt.Click(locales.NavBack()); err != nil {
+		t.Fatalf("click: %v", err)
+	}
+	if u.page.Peek() != PagePackages {
+		t.Fatalf("back moved to %v with nothing behind it", u.page.Peek())
+	}
+
+	u.navigate(PageOutdated)
+	u.navigate(PageSearch)
+	tt.Frame()
+	if !tt.HasText(locales.NavSearch()) {
+		t.Errorf("the header did not follow the page: %v", tt.Texts())
+	}
+	if u.backDisabled.Peek() || !u.forwardDisabled.Peek() {
+		t.Error("the arrows do not match a history of three pages at its end")
+	}
+	if err := tt.Click(locales.NavBack()); err != nil {
+		t.Fatalf("click: %v", err)
+	}
+	tt.Frame()
+	if u.page.Peek() != PageOutdated {
+		t.Fatalf("back showed page %v, want outdated", u.page.Peek())
+	}
+	if u.forwardDisabled.Peek() {
+		t.Error("forward is disabled with a page ahead of it")
+	}
+	if err := tt.Click(locales.NavForward()); err != nil {
+		t.Fatalf("click: %v", err)
+	}
+	tt.Frame()
+	if u.page.Peek() != PageSearch {
+		t.Fatalf("forward showed page %v, want search", u.page.Peek())
+	}
 }
 
 // ink counts the pixels of r that differ from the window's background, which is
-// how a test sees what a page drew: labels do not cover the copy of a page that
-// is on its way out.
+// how a test sees what a page drew. It captures the frame once: rendering it for
+// each pixel would paint the window thousands of times.
 func ink(tt *ui.Tester, r ui.Rect) int {
-	corner := tt.Image().At(1, 1)
+	img := tt.Image()
+	corner := img.At(1, 1)
 	n := 0
 	for y := int(r.Y); y < int(r.Y+r.H); y++ {
 		for x := int(r.X); x < int(r.X+r.W); x++ {
-			if tt.Image().At(x, y) != corner {
+			if img.At(x, y) != corner {
 				n++
 			}
 		}
@@ -228,12 +310,9 @@ func ink(tt *ui.Tester, r ui.Rect) int {
 }
 
 func TestPageSwitchFadesTheArrivingPage(t *testing.T) {
-	u := uiWithPages()
-	tt := testui.Render(u.content, 900, 500)
+	u := testWindow(t)
+	tt := render(t, func() { u.content(kit.DefaultWash) }, 900, 500)
 	tt.Frame()
-	if tt.FramePending() {
-		t.Fatal("the page area animates while nothing changes")
-	}
 	gone, ok := tt.Find("ripgrep")
 	if !ok {
 		t.Fatalf("the installed page is missing: %v", tt.Texts())
@@ -245,16 +324,15 @@ func TestPageSwitchFadesTheArrivingPage(t *testing.T) {
 	// The outdated page drops the current package. It takes the content area
 	// while it fades in from just below; the page it replaces is gone at once,
 	// so nothing of it is left to draw at a wrong width.
-	u.page = PageOutdated
+	u.page.Set(PageOutdated)
 	tt.Frame()
-	if !tt.FramePending() {
-		t.Fatal("switching pages started no transition")
-	}
 	if !tt.HasText("typescript") {
 		t.Errorf("the arriving page is missing: %v", tt.Texts())
 	}
-	if left := ink(tt, gone); left != 0 {
-		t.Errorf("the page that left still draws %d pixels", left)
+	// The page that left is unmounted at once, so none of its own text is left
+	// to draw at a wrong width.
+	if tt.HasText("ripgrep") {
+		t.Errorf("the page that left is still in the tree: %v", tt.Texts())
 	}
 	start, ok := tt.Find("typescript")
 	if !ok {
@@ -264,18 +342,12 @@ func TestPageSwitchFadesTheArrivingPage(t *testing.T) {
 	// Halfway the transition still runs, and the page sits where the entry put
 	// it rather than at its final place.
 	tt.Advance(100 * time.Millisecond)
-	if !tt.FramePending() {
-		t.Fatal("the transition ended before its halfway point")
-	}
 	mid, ok := tt.Find("typescript")
 	if !ok {
 		t.Fatal("the arriving row vanished midway")
 	}
 
 	tt.Advance(200 * time.Millisecond)
-	if tt.FramePending() {
-		t.Fatal("the transition never ended")
-	}
 	end, ok := tt.Find("typescript")
 	if !ok {
 		t.Fatal("the arriving row vanished")
@@ -293,6 +365,7 @@ func TestPageSwitchFadesTheArrivingPage(t *testing.T) {
 		t.Errorf("the arriving row moved sideways: start %.0f, halfway %.0f, end %.0f",
 			start.X, mid.X, end.X)
 	}
+	testui.Settle(t, tt)
 }
 
 // A failed action says what failed and on what, not the command's output: the
@@ -302,7 +375,7 @@ func TestFailureToastNamesTheOperationAndItsTask(t *testing.T) {
 	if want := locales.ToastUpdateFailed("bun"); got.Title != want {
 		t.Errorf("title = %q, want %q", got.Title, want)
 	}
-	if got.Tone != components.ToastError {
+	if got.Tone != inventory.ToneError {
 		t.Errorf("tone = %q, want an error toast", got.Tone)
 	}
 	if got.TaskID != "28" {
@@ -351,26 +424,20 @@ func (s stubService) TaskOutput(string) tasks.Output { return tasks.Output{} }
 // The toast about a task carries the action that opens it, and the action lands
 // on the tasks page with that task selected.
 func TestToastActionOpensItsTask(t *testing.T) {
-	data := testui.Data()
-	u := &UI{
-		data:  data,
-		tasks: &taskspage.View{Data: data, SelectedIndex: -1},
-		svc: stubService{list: []tasks.Snapshot{{
-			ID: "28", Kind: tasks.KindUpdate, State: tasks.StateFailed,
-			ManagerID: "npm", ManagerName: "NPM", Package: "bun",
-		}}},
-	}
-	toast := u.toastFor(inventory.Toast{Title: "bun failed", Tone: components.ToastError, TaskID: "28"})
+	u := testWindow(t)
+	u.svc = stubService{list: []tasks.Snapshot{{
+		ID: "28", Kind: tasks.KindUpdate, State: tasks.StateFailed,
+		ManagerID: "npm", ManagerName: "NPM", Package: "bun",
+	}}}
+	toast := u.toastFor(inventory.Toast{Title: "bun failed", Tone: inventory.ToneError, TaskID: "28"})
 	if toast.Action != locales.ToastShowTask() || toast.OnAction == nil {
 		t.Fatalf("toast = %+v, want the action that shows the task", toast)
 	}
 
 	toast.OnAction()
-	if u.page != PageTasks {
-		t.Errorf("page = %v, want tasks", u.page)
+	if u.page.Peek() != PageTasks {
+		t.Errorf("page = %v, want tasks", u.page.Peek())
 	}
-	// The page places its selection in the frame it builds, as the window does.
-	u.tasks.Sync()
 	if task, ok := u.tasks.Selected(); !ok || task.ID != "28" {
 		t.Errorf("selected = %+v, want task 28", task)
 	}
@@ -378,7 +445,7 @@ func TestToastActionOpensItsTask(t *testing.T) {
 
 // A toast with no task shows no action.
 func TestToastWithoutTaskHasNoAction(t *testing.T) {
-	u := &UI{data: testui.Data()}
+	u := testWindow(t)
 	if toast := u.toastFor(inventory.Toast{Title: "Updated"}); toast.Action != "" || toast.OnAction != nil {
 		t.Fatalf("toast = %+v, want no action", toast)
 	}
@@ -425,40 +492,6 @@ func TestOutcomeLabelsFollowTheTaskKind(t *testing.T) {
 	}
 }
 
-// A page can put buttons in the title bar, beside its title: the shell builds
-// whatever the page showing offers, and only for that page.
-func TestPageTitleActions(t *testing.T) {
-	u := uiWithPages()
-	u.tasks = &taskspage.View{Data: u.data, SelectedIndex: -1, Console: dock.State{Height: 240}}
-	u.installed.TitleActions = func(c *ui.Context) {
-		components.Text(c, "page-action")
-	}
-
-	tt := render(t, u.windowTitle, 700, 48)
-	tt.Frame()
-	if !tt.HasText("page-action") {
-		t.Errorf("the page's title action is missing: %v", tt.Texts())
-	}
-
-	// Another page has none, so the slot builds nothing for it.
-	u.page = PageTasks
-	tt.Frame()
-	if tt.HasText("page-action") {
-		t.Errorf("the previous page's action is still in the title bar: %v", tt.Texts())
-	}
-}
-
-// Without one, the title bar is the history arrows, the title and the tasks
-// button, as before.
-func TestTitleBarWithoutPageActions(t *testing.T) {
-	u := uiWithPages()
-	tt := render(t, u.windowTitle, 700, 48)
-	tt.Frame()
-	if !tt.HasText(locales.NavPackages()) || !tt.HasText(locales.NavTasks()) {
-		t.Errorf("the title bar lost its parts: %v", tt.Texts())
-	}
-}
-
 // quitService stands in for the app: it reports the pending tasks the dialog is
 // about and remembers being asked to stop them.
 type quitService struct {
@@ -473,18 +506,17 @@ func (s *quitService) ListTasks() []tasks.Snapshot    { return nil }
 func (s *quitService) TaskOutput(string) tasks.Output { return tasks.Output{} }
 
 // uiWithQuitPrompt is a window showing the quit dialog for two tasks.
-func uiWithQuitPrompt(t *testing.T, hold bool) (*UI, *quitService, *ui.Tester) {
+func uiWithQuitPrompt(t *testing.T) (*UI, *quitService, *ui.Tester) {
 	t.Helper()
 	svc := &quitService{pending: 2}
-	u := uiWithPages()
+	u := testWindow(t)
 	u.svc = svc
-	u.tasks = &taskspage.View{Data: u.data, SelectedIndex: -1, Console: dock.State{Height: 240}}
-	u.settings = &settings.View{HoldToConfirm: hold}
-	quit := 0
-	u.quitApp = func() { quit++ }
-	u.quitPending, u.quitOpen = 2, true
+	quits := 0
+	u.quitApp = func() { quits++ }
+	u.quitPending = 2
+	u.quitOpen.Set(true)
 
-	tt := render(t, u.content, 900, 520)
+	tt := render(t, func() { u.content(kit.DefaultWash) }, 900, 520)
 	tt.Frame()
 	return u, svc, tt
 }
@@ -492,7 +524,7 @@ func uiWithQuitPrompt(t *testing.T, hold bool) (*UI, *quitService, *ui.Tester) {
 // The window asks in its own dialog, and keeping running closes it with the
 // tasks untouched.
 func TestQuitDialogKeepsRunning(t *testing.T) {
-	u, svc, tt := uiWithQuitPrompt(t, true)
+	u, svc, tt := uiWithQuitPrompt(t)
 	if !tt.HasText(locales.TasksQuitTitle()) {
 		t.Fatalf("the question is missing: %v", tt.Texts())
 	}
@@ -500,7 +532,7 @@ func TestQuitDialogKeepsRunning(t *testing.T) {
 		t.Fatalf("click: %v", err)
 	}
 	tt.Frame()
-	if u.quitOpen {
+	if u.quitOpen.Peek() {
 		t.Error("the dialog stayed open")
 	}
 	if svc.stopped || u.quitAccepted.Load() {
@@ -508,47 +540,28 @@ func TestQuitDialogKeepsRunning(t *testing.T) {
 	}
 }
 
-// With holding on, the confirm is a hold: pressing it briefly does nothing.
-func TestQuitConfirmNeedsAHold(t *testing.T) {
-	u, svc, tt := uiWithQuitPrompt(t, true)
-	confirm, ok := tt.Find(locales.TasksQuitConfirm())
-	if !ok {
-		t.Fatalf("the confirm control is missing: %v", tt.Texts())
-	}
-	tt.ClickAt(confirm.X+confirm.W/2, confirm.Y+confirm.H/2)
-	tt.Frame()
-	if svc.stopped || u.quitAccepted.Load() {
-		t.Error("a click confirmed a hold")
-	}
-
-	// Held long enough, it confirms: the tasks are stopped and the app leaves.
-	tt.Press(confirm.X+confirm.W/2, confirm.Y+confirm.H/2)
-	tt.Advance(2 * time.Second)
-	tt.Release(confirm.X+confirm.W/2, confirm.Y+confirm.H/2)
-	tt.Frame()
-	if !svc.stopped {
-		t.Error("the hold did not stop the tasks")
-	}
-	if !u.quitAccepted.Load() {
-		t.Error("the hold did not accept the quit")
-	}
-}
-
-// With holding off, the confirm is a button and one click answers it.
-func TestQuitConfirmClicksWhenHoldingIsOff(t *testing.T) {
-	u, svc, tt := uiWithQuitPrompt(t, false)
+// The confirm is a danger button: one click stops the tasks and leaves.
+func TestQuitConfirmStopsTheTasksAndLeaves(t *testing.T) {
+	u, svc, tt := uiWithQuitPrompt(t)
 	if err := tt.Click(locales.TasksQuitConfirm()); err != nil {
 		t.Fatalf("click: %v", err)
 	}
 	tt.Frame()
-	if !svc.stopped || !u.quitAccepted.Load() {
-		t.Error("the click did not confirm the quit")
+	if !svc.stopped {
+		t.Error("the confirm did not stop the tasks")
+	}
+	if !u.quitAccepted.Load() {
+		t.Error("the confirm did not accept the quit")
+	}
+	if u.quitOpen.Peek() {
+		t.Error("the dialog stayed open after the confirm")
 	}
 }
 
 // wiredService answers the calls building the window makes.
 type wiredService struct {
 	inventory.Service
+	background string
 }
 
 func (wiredService) ListManagers() []manager.Info                  { return nil }
@@ -556,14 +569,14 @@ func (wiredService) ManagerOverrides() map[string]manager.Settings { return nil 
 func (wiredService) GetCachedPackages() ([]manager.Package, error) { return nil, nil }
 func (wiredService) ListTasks() []tasks.Snapshot                   { return nil }
 func (wiredService) AutoScanOnLaunch() bool                        { return false }
-func (wiredService) HoldToConfirm() bool                           { return true }
 func (wiredService) LogLevel() string                              { return "" }
 func (wiredService) LogLevels() []string                           { return nil }
 func (wiredService) Language() string                              { return "" }
 func (wiredService) Languages() []string                           { return nil }
 func (wiredService) Theme() string                                 { return "" }
-func (wiredService) Accent() string                                { return "" }
-func (wiredService) Accents() []string                             { return nil }
+func (s wiredService) Background() string                          { return s.background }
+func (wiredService) Backgrounds() []string                         { return []string{kit.DefaultWash, "mist"} }
+func (wiredService) SetBackground(string) error                    { return nil }
 func (wiredService) Proxy() string                                 { return "" }
 func (wiredService) SetProxy(string) error                         { return nil }
 func (wiredService) SystemProxy() string                           { return "" }
@@ -606,7 +619,7 @@ func TestNotificationsFollowEachSwitch(t *testing.T) {
 		t.Error("a window without a settings page does not announce")
 	}
 	// Update failures turned off in Settings, everything else left on.
-	u.settings = settings.New(quietService{quiet: tasks.KindUpdate}, testui.Data())
+	u.settings = settings.New(quietService{wiredService{background: kit.DefaultWash}, tasks.KindUpdate}, testui.Data())
 	if u.notificationsOn(tasks.KindUpdate, false) {
 		t.Error("the switch did not stop that operation's failures")
 	}
@@ -631,10 +644,10 @@ func (s quietService) Notifications(kind tasks.Kind, succeeded bool) bool {
 // Settings are a window of their own, not a page: the sidebar entry opens it and
 // the page the window behind is showing does not change.
 func TestSidebarSettingsOpensTheWindow(t *testing.T) {
-	u := uiWithPages()
+	u := testWindow(t)
 	opened := 0
 	u.openSettings = func() { opened++ }
-	tt := render(t, u.left, 260, 520)
+	tt := render(t, func() { u.sidebarFooter(kit.DefaultWash) }, 260, 200)
 
 	if _, ok := tt.Find(locales.NavSettings()); !ok {
 		t.Fatalf("the settings entry is missing: %v", tt.Texts())
@@ -646,23 +659,20 @@ func TestSidebarSettingsOpensTheWindow(t *testing.T) {
 	if opened != 1 {
 		t.Fatalf("opened %d times, want 1", opened)
 	}
-	if u.page != PagePackages {
-		t.Errorf("the settings entry moved the window to page %v", u.page)
+	if u.page.Peek() != PagePackages {
+		t.Errorf("the settings entry moved the window to page %v", u.page.Peek())
 	}
 }
 
 // Cmd+, opens it too, which is where a user looks for settings after the first
 // time. It works with nothing focused and from a nested content tree, which is
-// what the shell builds: a shortcut scoped to the content column would stay
-// silent until something in it took the focus.
+// what the shell builds: a shortcut scoped to one column would stay silent
+// until something in it took the focus.
 func TestSettingsShortcutOpensTheWindow(t *testing.T) {
-	u := uiWithPages()
-	u.tasks = &taskspage.View{SelectedIndex: -1}
+	u := testWindow(t)
 	opened := 0
 	u.openSettings = func() { opened++ }
-	tt := render(t, func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { u.content(c) })
-	}, 900, 520)
+	tt := render(t, func() { u.content(kit.DefaultWash) }, 900, 520)
 
 	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Frame()
@@ -674,21 +684,23 @@ func TestSettingsShortcutOpensTheWindow(t *testing.T) {
 // Cmd+J folds the tasks page's console dock away and opens it again, from
 // anywhere in the window.
 func TestConsoleShortcutTogglesTheDock(t *testing.T) {
-	u := uiWithPages()
-	u.tasks = &taskspage.View{Data: u.data, SelectedIndex: -1}
-	u.page = PageTasks
-	tt := render(t, func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { u.content(c) })
-	}, 900, 520)
+	u := testWindow(t)
+	u.page.Set(PageTasks)
+	tt := render(t, func() { u.content(kit.DefaultWash) }, 900, 520)
+	tt.Frame()
+	// The dock starts folded while no task is chosen, so open it first: the
+	// shortcut is what puts it away.
+	u.tasks.Console.Expand()
+	tt.Frame()
 
 	tt.Key(ui.Cmd, ui.KeyJ)
 	tt.Frame()
-	if !u.tasks.Console.Closed {
+	if !u.tasks.Console.Closed() {
 		t.Fatal("the shortcut did not fold the console")
 	}
 	tt.Key(ui.Cmd, ui.KeyJ)
 	tt.Frame()
-	if u.tasks.Console.Closed {
+	if u.tasks.Console.Closed() {
 		t.Error("the shortcut did not open the console again")
 	}
 }
@@ -701,11 +713,14 @@ func TestConsoleShortcutTogglesTheDock(t *testing.T) {
 // rather than the UI thread. That is why nothing below reads the page's fields:
 // the service's calls are the whole observable.
 func TestQueuedSettingsWritesRunInTheOrderTheyWereMade(t *testing.T) {
-	svc := &recordingService{calls: make(chan string, 8)}
+	svc := &recordingService{wiredService: wiredService{background: kit.DefaultWash}, calls: make(chan string, 8)}
 	u := New(svc)
-	if u.shell != nil {
+	if u.win != nil {
 		t.Fatal("New built a shell outside Run")
 	}
+
+	landed := make(chan struct{}, 4)
+	u.saved = func() { landed <- struct{}{} }
 
 	// A write is in flight; two more arrive while it runs.
 	u.saving = true
@@ -734,6 +749,15 @@ func TestQueuedSettingsWritesRunInTheOrderTheyWereMade(t *testing.T) {
 	case got := <-svc.calls:
 		t.Fatalf("an extra write ran: %q", got)
 	case <-time.After(50 * time.Millisecond):
+	}
+	// Both writes have published by the time their goroutines are done; wait
+	// for them, so that neither runs into the next test.
+	for range 2 {
+		select {
+		case <-landed:
+		case <-time.After(time.Second):
+			t.Fatal("a write never landed")
+		}
 	}
 }
 

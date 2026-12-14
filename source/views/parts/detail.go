@@ -3,36 +3,64 @@ package parts
 import (
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
 	"github.com/RUBisco0211/unipac/source/locales"
+	"github.com/RUBisco0211/unipac/source/views/kit"
+	"github.com/RUBisco0211/unipac/source/views/uiassets/icons"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
 )
 
 // PackagePage is one package's own page, shown in a dialog: the state a page
-// keeps between frames, and the builder every page that lists packages calls.
-// The three tables — installed, outdated and search — show the same page, so a
-// reader who learns it once reads it everywhere.
+// keeps, and the builder every page that lists packages calls. The three
+// tables — installed, outdated and search — show the same page, so a reader
+// who learns it once reads it everywhere.
 type PackagePage struct {
 	// Open is the dialog's state; the header's close button and Escape clear it.
-	Open bool
+	Open *ui.Signal[bool]
 	// pkg is the package the page is about, and what its own entry answered.
 	pkg     manager.Package
 	detail  manager.Detail
-	loading bool
+	loading *ui.Signal[bool]
+	// rev changes when what the page says changes, which is what rebuilds it:
+	// the dialog's panel is made once, and the page inside follows this.
+	rev *ui.Signal[int]
+}
+
+// ensure makes the state's signals, which a page built as a literal leaves out.
+func (p *PackagePage) ensure() {
+	if p.Open == nil {
+		p.Open = ui.NewSignal(false)
+	}
+	if p.loading == nil {
+		p.loading = ui.NewSignal(false)
+	}
+	if p.rev == nil {
+		p.rev = ui.NewSignal(0)
+	}
+}
+
+// bump tells the page that what it says changed.
+func (p *PackagePage) bump() {
+	p.rev.Update(func(n int) int { return n + 1 })
 }
 
 // Show opens the page for pkg, dropping what the previous package answered: a
 // page is about one package at a time.
 func (p *PackagePage) Show(pkg manager.Package) {
-	p.Open = true
+	p.ensure()
 	p.pkg = pkg
 	p.detail = manager.Detail{}
-	p.loading = false
+	p.loading.Set(false)
+	p.bump()
+	p.Open.Set(true)
 }
 
 // Loading says the page's facts are being read, so the dialog says so instead of
 // showing empty rows.
-func (p *PackagePage) Loading() { p.loading = true }
+func (p *PackagePage) Loading() {
+	p.ensure()
+	p.loading.Set(true)
+	p.bump()
+}
 
 // Apply installs what was read about pkg. An answer for another package is
 // dropped: the dialog has moved on since. A read that failed is silent here — the
@@ -40,11 +68,13 @@ func (p *PackagePage) Loading() { p.loading = true }
 // because a page that says "not found" under every field reads as an error the
 // user must fix.
 func (p *PackagePage) Apply(pkg manager.Package, detail manager.Detail, err error) {
+	p.ensure()
 	if p.pkg.Manager != pkg.Manager || p.pkg.Name != pkg.Name {
 		return
 	}
-	p.loading = false
+	p.loading.Set(false)
 	p.detail = detail
+	p.bump()
 }
 
 // Pkg is the package the page shows, and whether it shows one at all.
@@ -55,9 +85,11 @@ func (p *PackagePage) Pkg() (manager.Package, bool) {
 	return p.pkg, true
 }
 
-// PackagePageOptions is what the page's buttons do, which the page hosting it
-// decides.
+// PackagePageOptions is what the page's buttons do and how it is drawn, which
+// the page hosting it decides.
 type PackagePageOptions struct {
+	// Palette is the wash the dialog and its skeleton bars are drawn in.
+	Palette kit.Palette
 	// OnOpenURL opens a web address, and OnReveal shows a path in the file
 	// manager. Either may be nil, which makes the address plain text.
 	OnOpenURL func(string)
@@ -67,63 +99,87 @@ type PackagePageOptions struct {
 	ShowLocation bool
 }
 
-// Build draws the dialog. Call it every frame from the page that owns the state.
-func (p *PackagePage) Build(c *ui.Context, o PackagePageOptions) {
+// Build draws the dialog. Call it once, in the page's view body: what arrives
+// later is rebuilt inside the panel.
+func (p *PackagePage) Build(o PackagePageOptions) {
+	p.ensure()
 	if p.pkg.Name == "" {
 		return
 	}
-	t := c.Theme()
-	Dialog(c, &p.Open, components.DialogOptions{Label: p.pkg.Name}, func(panel ui.Element) {
+	Dialog(o.Palette, p.Open, DialogOptions{}, func(panel ui.Element) {
+		panel.Label(func() string {
+			p.rev.Get()
+			return p.pkg.Name
+		})
 		// Selectable: the page is read to be copied — the summary into a note, a
 		// license into a report — and one scope covers every paragraph, so a drag
 		// across the summary's lines takes all of them.
-		panel.Width(t.Space(140)).Padding(t.Space(5)).Gap(t.Space(4)).Selectable().Children(func() {
-			header(c, p)
-			summary(c, p, o)
-			ui.Column(c).FillWidth().Children(func() {
-				versionRow(c, p, o)
-				Divider(c)
-				textRow(c, locales.DetailPublisher(), p.detail.Publisher, p.loading)
-				Divider(c)
-				textRow(c, locales.DetailLicense(), p.detail.License, p.loading)
-				Divider(c)
-				homepageRow(c, p, o)
-				if o.ShowLocation {
-					Divider(c)
-					locationRow(c, p, o)
-				}
-			})
+		panel.Selectable()
+		ui.Dynamic(func() {
+			// What the page says changes with each answer.
+			p.rev.Get()
+			p.content(o)
+		})
+	})
+}
+
+// content is the page's own layout, rebuilt as the facts arrive.
+func (p *PackagePage) content(o PackagePageOptions) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+		p.header(o)
+		p.summary(o)
+		ui.Column().Style(s.Width(s.Fill)).Children(func() {
+			p.versionRow(o)
+			Divider()
+			textRow(o.Palette, locales.DetailPublisher(), p.detail.Publisher, p.loading.Peek(), 100)
+			Divider()
+			textRow(o.Palette, locales.DetailLicense(), p.detail.License, p.loading.Peek(), 80)
+			Divider()
+			linkRow(o.Palette, locales.DetailHomepage(), p.detail.Homepage, p.loading.Peek(), 160, o.OnOpenURL)
+			if o.ShowLocation {
+				Divider()
+				linkRow(o.Palette, locales.DetailLocation(), p.detail.Path, p.loading.Peek(), 160, o.OnReveal)
+			}
 		})
 	})
 }
 
 // header is the package the page is about, the manager it came from, and the way
 // out: a close button at the trailing edge, where a dialog's is.
-func header(c *ui.Context, p *PackagePage) {
-	t := c.Theme()
-	ui.Row(c).FillWidth().MinWidth(0).Gap(t.Space(3)).AlignItems(ui.Start).Children(func() {
-		ui.Image(c, ManagerLogo(p.pkg.Manager)).Size(t.Space(5), t.Space(5)).Fit(ui.Contain).Radius(t.Space(1)).Shrink(0)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-			components.Tooltip(c, components.Text(c, p.pkg.Name).FontSize(15).Bold().SingleLine(), p.pkg.Name)
+func (p *PackagePage) header(o PackagePageOptions) {
+	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(10), s.Align(s.Start)).Children(func() {
+		if logo := ManagerLogo(p.pkg.Manager); logo != nil {
+			ui.Image(func() ui.ImageSource { return logo }).Fit(ui.Contain).Style(
+				s.Width(20), s.Height(20), s.Radius(4), s.NoShrink(true),
+			)
+		}
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+			ui.Text(p.pkg.Name).Style(
+				s.FontSize(15), s.FontWeight(s.Semibold), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+			).Tooltip(p.pkg.Name)
 			// The project's own name, when the registry spells it differently:
 			// "Android SDK Platform-Tools" beside the token brew installed.
 			if full := p.detail.Name; full != "" && full != p.pkg.Name {
-				components.Text(c, full).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+				ui.Text(full).Style(
+					s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"),
+				)
 			}
 		})
-		close := components.IconButton(c, lucide.X(), locales.DetailClose(), components.IconButtonPlain).Shrink(0)
-		if close.Clicked() {
-			p.Open = false
-		}
+		kit.IconButton(kit.IconButtonOptions{
+			Palette: o.Palette, Icon: icons.X(), Label: locales.DetailClose(),
+			OnClick: func() { p.Open.Set(false) },
+		})
 	})
 }
 
 // summary is the project's own line. While the facts are being read, the block
 // pulses in the shape the lines will take, so nothing jumps when they arrive.
-func summary(c *ui.Context, p *PackagePage, o PackagePageOptions) {
-	t := c.Theme()
-	if p.loading && p.detail.Summary == "" && p.pkg.Description == "" {
-		components.Skeleton(c, components.SkeletonOptions{Lines: 2, Label: locales.DetailLoading()})
+func (p *PackagePage) summary(o PackagePageOptions) {
+	if p.loading.Peek() && p.detail.Summary == "" && p.pkg.Description == "" {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Label(locales.DetailLoading()).Children(func() {
+			kit.Skeleton(o.Palette, 420, 8)
+			kit.Skeleton(o.Palette, 300, 8)
+		})
 		return
 	}
 	text := p.detail.Summary
@@ -131,14 +187,14 @@ func summary(c *ui.Context, p *PackagePage, o PackagePageOptions) {
 		text = p.pkg.Description
 	}
 	if text != "" {
-		components.Text(c, text).FontSize(12).TextColor(t.TextMuted).Wrap()
+		ui.Text(text).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
 	}
 }
 
 // versionRow is the installed version and, when the manager offers another, the
 // one it offers. A search result is not installed here, so it shows the version it
 // can be installed at and no installed one.
-func versionRow(c *ui.Context, p *PackagePage, o PackagePageOptions) {
+func (p *PackagePage) versionRow(o PackagePageOptions) {
 	installed := p.detail.Version
 	if installed == "" {
 		installed = p.pkg.Version
@@ -147,85 +203,65 @@ func versionRow(c *ui.Context, p *PackagePage, o PackagePageOptions) {
 	if latest == "" {
 		latest = p.pkg.LatestVersion
 	}
+	loading := p.loading.Peek()
 	if o.ShowLocation {
-		textRow(c, locales.DetailVersion(), installed, p.loading)
+		textRow(o.Palette, locales.DetailVersion(), installed, loading, 60)
 		if latest != "" && latest != installed {
-			textRow(c, locales.DetailLatest(), latest, p.loading)
+			textRow(o.Palette, locales.DetailLatest(), latest, loading, 60)
 		}
 		return
 	}
-	textRow(c, locales.DetailLatest(), latest, p.loading)
-}
-
-// homepageRow is the project's page, which is the link itself: a reader clicks the
-// address, as on a web page, rather than a button beside it.
-func homepageRow(c *ui.Context, p *PackagePage, o PackagePageOptions) {
-	linkRow(c, locales.DetailHomepage(), p.detail.Homepage, p.loading, o.OnOpenURL)
-}
-
-// locationRow is the copy on this machine, which asks the file manager to show it.
-func locationRow(c *ui.Context, p *PackagePage, o PackagePageOptions) {
-	linkRow(c, locales.DetailLocation(), p.detail.Path, p.loading, o.OnReveal)
+	textRow(o.Palette, locales.DetailLatest(), latest, loading, 60)
 }
 
 // textRow is one fact: what it is on the leading side, the answer across the rest.
 // An empty answer is a dash, so every package shows the same rows; while the facts
 // are still being read, the answer's own shape pulses in the space it will fill.
-func textRow(c *ui.Context, label, value string, loading bool) {
-	row(c, label, func(c *ui.Context) {
-		t := c.Theme()
+func textRow(p kit.Palette, label, value string, loading bool, placeholderWidth float32) {
+	row(label, func() {
 		if value != "" {
-			components.Tooltip(c, components.Text(c, value).FontSize(12).SingleLine(), value)
+			ui.Text(value).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…")).Tooltip(value)
 			return
 		}
 		if loading {
-			placeholder(c, t.Space(24))
+			kit.Skeleton(p, placeholderWidth, 10)
 			return
 		}
-		components.Text(c, "-").FontSize(12).TextColor(t.TextMuted)
+		ui.Text("-").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 	})
 }
 
 // linkRow is a fact that is a place: the address itself is the control, styled as
 // a link, with a tooltip carrying the whole of it.
-func linkRow(c *ui.Context, label, value string, loading bool, open func(string)) {
-	row(c, label, func(c *ui.Context) {
-		t := c.Theme()
+func linkRow(p kit.Palette, label, value string, loading bool, placeholderWidth float32, open func(string)) {
+	row(label, func() {
 		if value == "" {
 			if loading {
-				placeholder(c, t.Space(32))
+				kit.Skeleton(p, placeholderWidth, 10)
 				return
 			}
-			components.Text(c, "-").FontSize(12).TextColor(t.TextMuted)
+			ui.Text("-").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			return
 		}
 		if open == nil {
-			components.Tooltip(c, components.Text(c, value).FontSize(12).SingleLine().TruncateStart(), value)
+			ui.Text(value).Style(s.FontSize(12), s.SingleLine(true)).TruncateStart().Tooltip(value)
 			return
 		}
 		// A link is a text node: its visible words are its address, which is what
 		// a reader wants to see and what a screen reader reads. A path longer
 		// than the row keeps its end, where the name is.
-		link := components.Button(c, value, components.ButtonLink).SingleLine().TruncateStart()
-		if link.Clicked() {
-			open(value)
-		}
+		link := kit.LinkButton(p, value, func() { open(value) })
+		link.Style(s.SingleLine(true)).TruncateStart()
 	})
 }
 
 // row is one fact's line: its label on the leading side and the answer across the
 // rest, so a long path has room.
-func row(c *ui.Context, label string, value func(*ui.Context)) {
-	t := c.Theme()
-	ui.Row(c).FillWidth().MinWidth(0).Padding(t.Space(1.5), 0).Gap(t.Space(4)).AlignItems(ui.Center).Children(func() {
-		components.Text(c, label).FontSize(11.5).TextColor(t.TextMuted).Width(t.Space(22)).Shrink(0)
-		ui.Box(c).Grow(1).MinWidth(0).Children(func() { value(c) })
+func row(label string, value func()) {
+	ui.Row().Style(
+		s.Width(s.Fill), s.MinWidth(0), s.Padding(6, 0), s.Gap(16), s.Align(s.Center),
+	).Children(func() {
+		ui.Text(label).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.Width(88), s.NoShrink(true))
+		ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(value)
 	})
-}
-
-// placeholder is the bar a value will arrive in: the field's own shape, so the
-// rows do not move when the answer does.
-func placeholder(c *ui.Context, width float32) {
-	t := c.Theme()
-	ui.Box(c).Height(t.Space(2.5)).Width(width).Radius(t.Space(1)).Background(t.Text.Alpha(.07))
 }

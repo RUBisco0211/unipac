@@ -6,9 +6,12 @@ import (
 
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
 	"github.com/RUBisco0211/unipac/source/locales"
+	"github.com/RUBisco0211/unipac/source/views/internal/testui"
+	"github.com/RUBisco0211/unipac/source/views/kit"
+	"github.com/egoist/mygo/ui"
 )
 
-// The row the user clicked, as the page holds it.
+// The row the user opened, as the page holds it.
 func openedPkg(t *testing.T, l *View) manager.Package {
 	t.Helper()
 	pkg, ok := l.Page.Pkg()
@@ -20,22 +23,22 @@ func openedPkg(t *testing.T, l *View) manager.Package {
 
 // A row opens its package's page in a dialog and asks for the facts; the answer
 // fills the page in.
-func TestRowClickOpensThePackagePage(t *testing.T) {
-	l := &View{Data: fixture(), AllowRemove: true}
+func TestRowOpensThePackagePage(t *testing.T) {
 	var asked []manager.Package
+	var openedURL, revealed string
+	l := &View{Data: fixture(), AllowRemove: true}
 	l.OnDetail = func(pkg manager.Package) { asked = append(asked, pkg) }
+	l.OnOpenURL = func(url string) { openedURL = url }
+	l.OnReveal = func(path string) { revealed = path }
 
-	tt := render(t, l.Build, 1100, 620)
+	tt := render(t, l, 1100, 620)
 	if _, ok := l.Page.Pkg(); ok {
 		t.Fatal("a page opened before anything was clicked")
 	}
 
-	// The click lands in the row, not on a control: the package's own description
-	// is text the table passes to the row.
-	if err := tt.Click("Line-oriented search tool"); err != nil {
-		t.Fatalf("click the row: %v", err)
-	}
-	tt.Frame()
+	// The click lands in the row, not on a control: the package's own
+	// description is text the table passes to the row.
+	openRow(t, tt, "Line-oriented search tool")
 	pkg := openedPkg(t, l)
 	if pkg.Name != "ripgrep" {
 		t.Fatalf("opened %+v, want ripgrep", pkg)
@@ -43,7 +46,7 @@ func TestRowClickOpensThePackagePage(t *testing.T) {
 	if len(asked) != 1 || asked[0].Name != "ripgrep" {
 		t.Fatalf("asked for %v, want ripgrep's page", asked)
 	}
-	if !l.Page.Open {
+	if !l.Page.Open.Peek() {
 		t.Error("the dialog did not open")
 	}
 
@@ -65,10 +68,7 @@ func TestRowClickOpensThePackagePage(t *testing.T) {
 	}
 
 	// The page and the path are actable on.
-	var openedURL, revealed string
-	l.OnOpenURL = func(url string) { openedURL = url }
-	l.OnReveal = func(path string) { revealed = path }
-	tt.Frame()
+	settle(tt)
 	// The address is the link itself, and the path asks the file manager to show
 	// the copy.
 	if err := tt.Click("https://github.com/BurntSushi/ripgrep"); err != nil {
@@ -85,35 +85,85 @@ func TestRowClickOpensThePackagePage(t *testing.T) {
 	}
 
 	// Closing the dialog puts the page away.
-	if err := tt.Click(locales.DetailClose()); err != nil {
-		t.Fatalf("close: %v", err)
-	}
-	tt.Frame()
-	if l.Page.Open {
+	closePage(t, tt)
+	if l.Page.Open.Peek() {
 		t.Error("the dialog stayed open")
 	}
 }
 
-// A page read for one package never lands on another: the user may click a second
+// A double click on a row opens it, as a table's own gesture does.
+func TestDoubleClickOpensTheRow(t *testing.T) {
+	var opened string
+	l := &View{Data: fixture(), AllowRemove: true}
+	l.OnDetail = func(pkg manager.Package) { opened = pkg.Name }
+	tt := render(t, l, 1100, 620)
+
+	row, ok := tt.Find("Line-oriented search tool")
+	if !ok {
+		t.Fatalf("the row is not on screen: %v", tt.Texts())
+	}
+	tt.ClickCount(row.Center(), 2)
+	settle(tt)
+	if opened != "ripgrep" {
+		t.Fatalf("a double click opened %q, want ripgrep", opened)
+	}
+}
+
+// Remounting the list after navigating away and returning keeps query filtering
+// and sorting reactive, and version columns are not sortable.
+func TestRemountKeepsFilteringAndSorting(t *testing.T) {
+	l := &View{Data: fixture(), AllowRemove: true}
+	for _, col := range l.columns() {
+		if (col.ID == "version" || col.ID == "latest") && col.Sortable {
+			t.Errorf("column %q is sortable, want non-sortable", col.ID)
+		}
+	}
+	page := ui.NewSignal(0)
+	tt := testui.Render(func() {
+		pal := kit.Use(kit.DefaultWash)
+		ui.DynamicOn(page.Get, func(p int) {
+			if p == 0 {
+				l.Build(pal)
+			} else {
+				ui.Text("other page")
+			}
+		})
+	}, 1100, 620)
+	tt.Frame()
+
+	// Navigate away (disposing the first mount's memos) and return.
+	page.Set(1)
+	tt.Frame()
+	page.Set(0)
+	tt.Frame()
+
+	l.query.Set("ripgrep")
+	tt.Frame()
+	if got := l.rows.Peek(); len(got) != 1 || got[0].Name != "ripgrep" {
+		t.Fatalf("after remount, query filter produced %+v, want only ripgrep", got)
+	}
+
+	l.query.Set("")
+	l.sortOrder.Set(ui.SortOrder{Column: "name", Descending: true})
+	tt.Frame()
+	got := l.rows.Peek()
+	if len(got) < 2 || got[0].Name < got[len(got)-1].Name {
+		t.Fatalf("after remount, descending sort did not reorder rows: %+v", got)
+	}
+	testui.Settle(t, tt)
+}
+
+// A page read for one package never lands on another: the user may open a second
 // row while the first is still being read.
 func TestDetailForAnotherPackageIsDropped(t *testing.T) {
 	l := &View{Data: fixture(), AllowRemove: true, OnDetail: func(manager.Package) {}}
-	tt := render(t, l.Build, 1100, 620)
-	if err := tt.Click("Line-oriented search tool"); err != nil {
-		t.Fatalf("click: %v", err)
-	}
-	tt.Frame()
+	tt := render(t, l, 1100, 620)
+	openRow(t, tt, "Line-oriented search tool")
 	first := openedPkg(t, l)
 	// The dialog is modal: the next row is reached by closing it first, which is
 	// also when an answer for the package left behind can still arrive.
-	if err := tt.Click(locales.DetailClose()); err != nil {
-		t.Fatalf("close: %v", err)
-	}
-	tt.Frame()
-	if err := tt.Click("5.9.3"); err != nil {
-		t.Fatalf("click the second row: %v", err)
-	}
-	tt.Frame()
+	closePage(t, tt)
+	openRow(t, tt, "5.9.3")
 
 	l.SetDetail(first, manager.Detail{Name: "ripgrep", Summary: "the first one's page"}, nil)
 	tt.Frame()
@@ -126,11 +176,8 @@ func TestDetailForAnotherPackageIsDropped(t *testing.T) {
 // quiet about the rest.
 func TestDetailFailureStillShowsTheLocalFacts(t *testing.T) {
 	l := &View{Data: fixture(), AllowRemove: true, OnDetail: func(manager.Package) {}}
-	tt := render(t, l.Build, 1100, 620)
-	if err := tt.Click("Line-oriented search tool"); err != nil {
-		t.Fatalf("click: %v", err)
-	}
-	tt.Frame()
+	tt := render(t, l, 1100, 620)
+	openRow(t, tt, "Line-oriented search tool")
 
 	l.SetDetail(openedPkg(t, l), manager.Detail{
 		Name: "ripgrep", Version: "14.1.1", Path: "/opt/homebrew/opt/ripgrep", Source: "brew",
@@ -150,25 +197,16 @@ func TestDetailFailureStillShowsTheLocalFacts(t *testing.T) {
 // different row replaces what the dialog shows.
 func TestPackagePageFollowsTheRow(t *testing.T) {
 	l := &View{Data: fixture(), AllowRemove: true, OnDetail: func(manager.Package) {}}
-	tt := render(t, l.Build, 1100, 620)
-	if err := tt.Click("Line-oriented search tool"); err != nil {
-		t.Fatalf("click: %v", err)
-	}
-	tt.Frame()
-	if !l.Page.Open {
+	tt := render(t, l, 1100, 620)
+	openRow(t, tt, "Line-oriented search tool")
+	if !l.Page.Open.Peek() {
 		t.Fatal("the page did not open")
 	}
 
 	asked := 0
 	l.OnDetail = func(manager.Package) { asked++ }
-	if err := tt.Click(locales.DetailClose()); err != nil {
-		t.Fatalf("close: %v", err)
-	}
-	tt.Frame()
-	if err := tt.Click("5.9.3"); err != nil {
-		t.Fatalf("click the second row: %v", err)
-	}
-	tt.Frame()
+	closePage(t, tt)
+	openRow(t, tt, "5.9.3")
 	if pkg := openedPkg(t, l); pkg.Name != "typescript" {
 		t.Fatalf("opening the second row left %q in the dialog", pkg.Name)
 	}
@@ -181,11 +219,8 @@ func TestPackagePageFollowsTheRow(t *testing.T) {
 // page is read, so the table says what the package is from then on.
 func TestReadingAPageDescribesItsRow(t *testing.T) {
 	l := &View{Data: fixture(), AllowRemove: true, OnDetail: func(manager.Package) {}}
-	tt := render(t, l.Build, 1100, 620)
-	if err := tt.Click("5.9.3"); err != nil {
-		t.Fatalf("click the row with no description: %v", err)
-	}
-	tt.Frame()
+	tt := render(t, l, 1100, 620)
+	openRow(t, tt, "5.9.3")
 
 	l.Data.Describe(openedPkg(t, l), "TypeScript is a language for application scale JavaScript")
 	l.SetDetail(openedPkg(t, l), manager.Detail{

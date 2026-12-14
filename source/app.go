@@ -247,8 +247,6 @@ func (a *App) About() inventory.About {
 			switch dep.Path {
 			case "github.com/egoist/mygo":
 				about.Modules = append(about.Modules, "MyGo "+dep.Version)
-			case "github.com/oneo-me/onevra/source":
-				about.Modules = append(about.Modules, "Onevra "+dep.Version)
 			}
 		}
 	}
@@ -339,22 +337,22 @@ func (a *App) SetTheme(value string) error {
 	return nil
 }
 
-// Accent is the saved theme color, "" for the toolkit's own.
-func (a *App) Accent() string {
-	return config.Instance.Accent
+// Background is the saved wash, "" for the default.
+func (a *App) Background() string {
+	return config.Instance.Background
 }
 
-// Accents is the theme colors Settings offers.
-func (a *App) Accents() []string {
-	return config.Accents()
+// Backgrounds is the washes Settings offers.
+func (a *App) Backgrounds() []string {
+	return config.Backgrounds()
 }
 
-// SetAccent saves the theme color. The windows read it as they draw, so nothing
-// is applied here: the next frame of each picks the color up.
-func (a *App) SetAccent(value string) error {
-	slog.InfoContext(a.ctx, "changing theme color", "accent", value)
-	if err := config.SetAccent(value); err != nil {
-		slog.ErrorContext(a.ctx, "failed to save the theme color", "error", err)
+// SetBackground saves the wash. The windows read it as they draw, so nothing is
+// applied here: the next frame of each picks the preset up.
+func (a *App) SetBackground(value string) error {
+	slog.InfoContext(a.ctx, "changing background", "background", value)
+	if err := config.SetBackground(value); err != nil {
+		slog.ErrorContext(a.ctx, "failed to save the background", "error", err)
 		return err
 	}
 	return nil
@@ -410,21 +408,6 @@ func (a *App) SetLanguage(tag string) error {
 		return err
 	}
 	mygo.App.SetLocale(tag)
-	return nil
-}
-
-// AutoScanOnLaunch reports whether the app scans for installed packages when
-// it opens.
-func (a *App) HoldToConfirm() bool {
-	return config.Instance.HoldsToConfirm()
-}
-
-func (a *App) SetHoldToConfirm(on bool) error {
-	slog.InfoContext(a.ctx, "changing hold to confirm", "on", on)
-	if err := config.SetHoldToConfirm(on); err != nil {
-		slog.ErrorContext(a.ctx, "failed to save hold to confirm", "error", err)
-		return err
-	}
 	return nil
 }
 

@@ -6,17 +6,15 @@ import (
 
 	"github.com/RUBisco0211/unipac/source/views/internal/testui"
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/theme"
 )
 
 // page builds a content area and a dock, each with a text of its own.
-func page(s *State) func(*ui.Context) {
-	return func(c *ui.Context) {
-		View(c, s,
-			func(c *ui.Context) { components.Text(c, "content") },
-			func(c *ui.Context) { components.Text(c, "header") },
-			func(c *ui.Context) { components.Text(c, "body") })
+func page(d *State) func() {
+	return func() {
+		View(d,
+			func() { ui.Text("content") },
+			func() { ui.Text("header") },
+			func() { ui.Text("body") })
 	}
 }
 
@@ -24,14 +22,14 @@ func page(s *State) func(*ui.Context) {
 // goes, and the content keeps its parent, so every frame of the slide still
 // shows it.
 func TestClosingNeverRemountsTheContent(t *testing.T) {
-	s := &State{Height: 240}
-	tt := testui.Render(page(s), 1000, 600)
+	d := &State{Height: ui.NewSignal[float32](240)}
+	tt := testui.Render(page(d), 1000, 600)
 	tt.Frame()
 	if !tt.HasText("body") {
 		t.Fatalf("the dock is not there to close: %v", tt.Texts())
 	}
 
-	s.Toggle()
+	d.Toggle()
 	for frame := range 30 {
 		tt.Advance(16 * time.Millisecond)
 		tt.Frame()
@@ -47,114 +45,114 @@ func TestClosingNeverRemountsTheContent(t *testing.T) {
 	}
 
 	// Opening it again brings the body back.
-	s.Toggle()
+	d.Toggle()
 	tt.Frame()
-	for range 30 {
-		tt.Advance(16 * time.Millisecond)
-	}
+	tt.Advance(400 * time.Millisecond)
 	tt.Frame()
 	if !tt.HasText("body") {
 		t.Errorf("the body did not come back: %v", tt.Texts())
 	}
+	testui.Settle(t, tt)
 }
 
 // The dock's top edge is a drag: it opens the dock and sets its height within
 // the limits, and a double click folds it away.
 func TestEdgeDragsAndFolds(t *testing.T) {
 	const win = 600
-	s := &State{Height: 240, Label: "dock-edge"}
-	tt := testui.Render(page(s), 1000, win)
+	d := &State{Height: ui.NewSignal[float32](240), Label: "dock-edge"}
+	tt := testui.Render(page(d), 1000, win)
 	tt.Frame()
 
 	// The edge is a band across the dock's top, over the header it covers.
-	edge := func() (x, y float32) {
+	edge := func() ui.Point {
 		t.Helper()
 		r, ok := tt.Find("dock-edge")
 		if !ok {
 			t.Fatal("the edge is not on screen")
 		}
-		return r.X + r.W/2, r.Y + r.H/2
+		return ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
 	}
 
-	x, y := edge()
-	tt.Move(x, y)
-	tt.Press(x, y)
-	tt.Move(x, y-60)
-	tt.Release(x, y-60)
+	from := edge()
+	tt.MoveTo(from)
+	tt.Press(from, 0)
+	tt.MoveTo(ui.Point{X: from.X, Y: from.Y - 60})
+	tt.Release(ui.Point{X: from.X, Y: from.Y - 60})
 	tt.Frame()
-	if s.Height <= 240 {
-		t.Errorf("dragging up gave the dock %.0f, was 240", s.Height)
+	if d.Height.Peek() <= 240 {
+		t.Errorf("dragging up gave the dock %.0f, was 240", d.Height.Peek())
 	}
 
 	// Clamped, not unbounded: dragging down reaches the minimum and stops.
-	s.Height = 400
+	d.Height.Set(400)
 	tt.Frame()
-	x, y = edge()
-	tt.Move(x, y)
-	tt.Press(x, y)
-	tt.Move(x, y+500)
-	tt.Release(x, y+500)
+	from = edge()
+	tt.MoveTo(from)
+	tt.Press(from, 0)
+	tt.MoveTo(ui.Point{X: from.X, Y: from.Y + 500})
+	tt.Release(ui.Point{X: from.X, Y: from.Y + 500})
 	tt.Frame()
-	if s.Height != MinHeight {
-		t.Errorf("dragging down gave %.0f, want the minimum %.0f", s.Height, float32(MinHeight))
+	if d.Height.Peek() != MinHeight {
+		t.Errorf("dragging down gave %.0f, want the minimum %.0f", d.Height.Peek(), float32(MinHeight))
 	}
 
 	// A double click folds it away.
-	x, y = edge()
-	tt.ClickAt(x, y)
-	tt.ClickAt(x, y)
+	from = edge()
+	tt.ClickCount(from, 2)
 	tt.Frame()
-	if !s.Closed {
+	if !d.Closed() {
 		t.Error("a double click did not fold the dock")
 	}
+	testui.Settle(t, tt)
 }
 
 // A drag opens and closes within the limits, opens a folded dock, and lets go
 // when the pointer lifts away.
 func TestDragBy(t *testing.T) {
-	s := &State{Height: 240}
-	s.dragBy(-60, true)
-	if s.Height != 300 {
-		t.Errorf("dragging up 60 gave %.0f, want 300", s.Height)
-	}
-	if s.drag != s.Height {
-		t.Errorf("the drag holds %.0f while the dock is %.0f tall", s.drag, s.Height)
+	d := &State{Height: ui.NewSignal[float32](240)}
+	d.beginDrag(100)
+	d.dragTo(40)
+	if got := d.Height.Peek(); got != 300 {
+		t.Errorf("dragging up 60 gave %.0f, want 300", got)
 	}
 
-	s.dragBy(400, true)
-	if s.Height != MinHeight {
-		t.Errorf("dragging down 400 gave %.0f, want the minimum %.0f", s.Height, float32(MinHeight))
+	d.dragTo(500)
+	if got := d.Height.Peek(); got != MinHeight {
+		t.Errorf("dragging down 460 gave %.0f, want the minimum %.0f", got, float32(MinHeight))
 	}
 
-	s.dragBy(-1000, false)
-	if s.drag != 0 {
-		t.Errorf("the drag did not end: %v", s.drag)
+	d.endDrag()
+	before := d.Height.Peek()
+	d.dragTo(0)
+	if d.Height.Peek() != before {
+		t.Errorf("a drag after the release moved the dock to %.0f", d.Height.Peek())
 	}
 
 	// A dock with no height of its own begins a drag at the default rather than
 	// at nothing, so the first pixel gives it a size.
-	empty := &State{Closed: true, folded: true}
-	empty.dragBy(-10, true)
-	if empty.Height != DefaultHeight+10 || empty.Closed || empty.Folded() {
-		t.Errorf("dragging a folded dock gave %.0f and closed=%v", empty.Height, empty.Closed)
+	folded := &State{Open: ui.NewSignal(false), folded: ui.NewSignal(true)}
+	folded.beginDrag(100)
+	folded.dragTo(90)
+	if got := folded.Height.Peek(); got != DefaultHeight+10 || folded.Closed() || folded.Folded() {
+		t.Errorf("dragging a folded dock gave %.0f and closed=%v", got, folded.Closed())
 	}
 }
 
 // What the page does on its own opens the dock, but leaves a dock the user
 // folded folded; asking for it by name opens it.
 func TestShowLeavesAFoldedDockFolded(t *testing.T) {
-	s := &State{Height: 240}
-	s.Toggle()
-	if !s.Closed || !s.Folded() {
-		t.Fatalf("the toggle left closed=%v folded=%v", s.Closed, s.Folded())
+	d := &State{Height: ui.NewSignal[float32](240)}
+	d.Toggle()
+	if !d.Closed() || !d.Folded() {
+		t.Fatalf("the toggle left closed=%v folded=%v", d.Closed(), d.Folded())
 	}
-	s.Show()
-	if !s.Closed {
+	d.Show()
+	if !d.Closed() {
 		t.Error("the page's own show undid the user's fold")
 	}
-	s.Expand()
-	if s.Closed || s.Folded() {
-		t.Errorf("expand left closed=%v folded=%v", s.Closed, s.Folded())
+	d.Expand()
+	if d.Closed() || d.Folded() {
+		t.Errorf("expand left closed=%v folded=%v", d.Closed(), d.Folded())
 	}
 }
 
@@ -162,11 +160,11 @@ func TestShowLeavesAFoldedDockFolded(t *testing.T) {
 // room a page could use, and say nothing in it.
 func TestNilBodyLeavesTheHeaderAlone(t *testing.T) {
 	const win = 600
-	s := &State{Height: 240, Label: "dock-edge"}
-	tt := testui.Render(func(c *ui.Context) {
-		View(c, s,
-			func(c *ui.Context) { components.Text(c, "content") },
-			func(c *ui.Context) { components.Text(c, "header") }, nil)
+	d := &State{Height: ui.NewSignal[float32](240), Label: "dock-edge"}
+	tt := testui.Render(func() {
+		View(d,
+			func() { ui.Text("content") },
+			func() { ui.Text("header") }, nil)
 	}, 1000, win)
 	tt.Frame()
 
@@ -181,6 +179,7 @@ func TestNilBodyLeavesTheHeaderAlone(t *testing.T) {
 	if want := float32(win - HeaderHeight - 4); r.Y != want {
 		t.Errorf("the edge is at %.0f, want %.0f: the dock kept room for no body", r.Y, want)
 	}
+	testui.Settle(t, tt)
 }
 
 // A hairline on the dock's top edge tells it from the content above, and it
@@ -190,19 +189,18 @@ func TestDockDrawsItsTopEdge(t *testing.T) {
 		win  = 600
 		wide = 1000
 	)
-	pal := theme.Palette(false)
-	s := &State{Height: 240}
-	tt := testui.Render(page(s), wide, win)
+	d := &State{Height: ui.NewSignal[float32](240)}
+	tt := testui.Render(page(d), wide, win)
 	tt.Frame()
 
-	// The theme's 8-bit channels against the image's 16-bit ones.
-	c16 := func(v uint8) uint32 { return uint32(v) * 257 }
-	br, bg, bb := c16(pal.Border.R), c16(pal.Border.G), c16(pal.Border.B)
+	// The content's middle column is plain, so the first row that differs from
+	// the window's own is the pane's top edge.
 	line := func() int {
 		img := tt.Image()
+		r0, g0, b0, a0 := img.At(wide/2, 0).RGBA()
 		for y := 1; y < win; y++ {
-			r, g, b, _ := img.At(wide/2, y).RGBA()
-			if r == br && g == bg && b == bb {
+			r, g, b, a := img.At(wide/2, y).RGBA()
+			if r != r0 || g != g0 || b != b0 || a != a0 {
 				return y
 			}
 		}
@@ -210,14 +208,22 @@ func TestDockDrawsItsTopEdge(t *testing.T) {
 	}
 	if got, want := line(), win-HeaderHeight-240; got != want {
 		t.Errorf("the edge is at %d, want the dock's own edge at %d", got, want)
+	} else {
+		img := tt.Image()
+		edgePx := img.RGBAAt(wide/2, got)
+		fillPx := img.RGBAAt(wide/2, got+2)
+		if edgePx == fillPx {
+			t.Errorf("top edge pixel %v matches pane fill %v; want a distinct hairline border", edgePx, fillPx)
+		}
 	}
 
 	// Halfway through folding, the line has moved down with the edge.
-	s.Toggle()
+	d.Toggle()
 	tt.Frame()
 	tt.Advance(100 * time.Millisecond)
 	tt.Frame()
 	if moved := line(); moved <= win-HeaderHeight-240 {
 		t.Errorf("the edge stayed at %d while the dock folded", moved)
 	}
+	testui.Settle(t, tt)
 }

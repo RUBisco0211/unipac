@@ -9,6 +9,7 @@ import (
 
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
 	"github.com/RUBisco0211/unipac/source/backend/tasks"
+	"github.com/egoist/mygo/ui"
 )
 
 // Service is the part of the application service the views use. It is declared
@@ -47,10 +48,10 @@ type Service interface {
 	Proxy() string
 	SetProxy(value string) error
 	SystemProxy() string
-	// Accent is the saved theme color, one of Accents; "" keeps the toolkit's.
-	Accent() string
-	Accents() []string
-	SetAccent(value string) error
+	// Background is the saved wash, one of Backgrounds; "" keeps the default.
+	Background() string
+	Backgrounds() []string
+	SetBackground(value string) error
 	// NotificationsEnabled is the master switch; Notifications reports one
 	// operation's outcome under it, and NotifyUpdates the "an update is
 	// available" switch. NotificationKinds is the operations the switches cover.
@@ -64,8 +65,6 @@ type Service interface {
 	SetLanguage(tag string) error
 	AutoScanOnLaunch() bool
 	SetAutoScanOnLaunch(on bool) error
-	HoldToConfirm() bool
-	SetHoldToConfirm(on bool) error
 	// UpdatesEnabled reports whether this build can update itself: a development
 	// build, a copy run from the disk image and a package-manager install cannot.
 	UpdatesEnabled() bool
@@ -112,7 +111,7 @@ type About struct {
 // Data is the package inventory shared by the pages, plus the state of the
 // refresh and task jobs that fill and change it. It changes only on the UI
 // thread; Version lets a page rebuild its filtered rows only when something
-// actually changed.
+// actually changed, and Bind hands the signals that tell it so.
 //
 // The fields are exported for reading: every page reads the same inventory.
 // Writing goes through the methods, so a page cannot skip bumping a version or
@@ -142,6 +141,108 @@ type Data struct {
 	ManagersVersion int
 
 	Toasts []Toast
+
+	// VersionSig, ManagersVersionSig, RefreshingSig, BusySig and ErrorSig are
+	// the inventory's reactive face: pages bind them — in a Text, a Show, a
+	// For, a Dynamic or an effect — rather than asking for another frame, and
+	// every method below sets them as it changes the fields. Bind returns them
+	// together, making them for a Data built as a literal.
+	VersionSig         *ui.Signal[int]
+	ManagersVersionSig *ui.Signal[int]
+	RefreshingSig      *ui.Signal[bool]
+	BusySig            *ui.Signal[int]
+	ErrorSig           *ui.Signal[string]
+	LoadErrorSig       *ui.Signal[string]
+	RefreshErrorSig    *ui.Signal[string]
+}
+
+// Signals are what a page binds to: the inventory's version, manager list,
+// scan, running operations and last error, each following the writes a Data's
+// methods make. Read them in a binding, never in a view's body, which runs
+// once.
+type Signals struct {
+	Version         *ui.Signal[int]
+	ManagersVersion *ui.Signal[int]
+	Refreshing      *ui.Signal[bool]
+	Busy            *ui.Signal[int]
+	Error           *ui.Signal[string]
+	LoadError       *ui.Signal[string]
+	RefreshError    *ui.Signal[string]
+}
+
+// Bind returns the inventory's signals, making them for a Data built as a
+// literal. A page calls it once, in its view body.
+func (d *Data) Bind() Signals {
+	// Only make what is missing: a body that wrote a signal would be reported as
+	// a write the view does not own.
+	d.bind()
+	return Signals{
+		Version:         d.VersionSig,
+		ManagersVersion: d.ManagersVersionSig,
+		Refreshing:      d.RefreshingSig,
+		Busy:            d.BusySig,
+		Error:           d.ErrorSig,
+		LoadError:       d.LoadErrorSig,
+		RefreshError:    d.RefreshErrorSig,
+	}
+}
+
+// bind makes the signals a Data built as a literal does not have, each with the
+// value of the field it follows.
+func (d *Data) bind() {
+	if d.VersionSig == nil {
+		d.VersionSig = ui.NewSignal(d.Version)
+	}
+	if d.ManagersVersionSig == nil {
+		d.ManagersVersionSig = ui.NewSignal(d.ManagersVersion)
+	}
+	if d.RefreshingSig == nil {
+		d.RefreshingSig = ui.NewSignal(d.Refreshing)
+	}
+	if d.BusySig == nil {
+		d.BusySig = ui.NewSignal(len(d.Active))
+	}
+	if d.ErrorSig == nil {
+		d.ErrorSig = ui.NewSignal(d.errorText())
+	}
+	if d.LoadErrorSig == nil {
+		d.LoadErrorSig = ui.NewSignal(errString(d.LoadErr))
+	}
+	if d.RefreshErrorSig == nil {
+		d.RefreshErrorSig = ui.NewSignal(errString(d.RefreshErr))
+	}
+}
+
+// publish makes the signals follow the fields. Every method that changes what
+// a page shows ends with it, so that no write goes unseen.
+func (d *Data) publish() {
+	d.bind()
+	d.VersionSig.Set(d.Version)
+	d.ManagersVersionSig.Set(d.ManagersVersion)
+	d.RefreshingSig.Set(d.Refreshing)
+	d.BusySig.Set(len(d.Active))
+	d.ErrorSig.Set(d.errorText())
+	d.LoadErrorSig.Set(errString(d.LoadErr))
+	d.RefreshErrorSig.Set(errString(d.RefreshErr))
+}
+
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+// errorText is the last failure the pages can show, "" when there is none.
+func (d *Data) errorText() string {
+	switch {
+	case d.LoadErr != nil:
+		return d.LoadErr.Error()
+	case d.RefreshErr != nil:
+		return d.RefreshErr.Error()
+	default:
+		return ""
+	}
 }
 
 // Mark is what a page says about a package beside its name: nothing, that the
@@ -162,6 +263,15 @@ type Toast struct {
 	Tone   string
 	TaskID string
 }
+
+// The tones a toast takes, as MyGo's ui.Toast.Type names them: the kit's toast
+// viewport paints each in its own colour and icon.
+const (
+	ToneInfo    = "info"
+	ToneSuccess = "success"
+	ToneWarning = "warning"
+	ToneError   = "error"
+)
 
 // New loads the inventory the app starts with.
 func New(service Service) *Data {
@@ -185,17 +295,20 @@ func (d *Data) SetManagers(managers []manager.Info, overrides map[string]manager
 		d.ManagersVersion++
 	}
 	d.Version++
+	d.publish()
 }
 
 func (d *Data) load(service Service) {
 	rows, err := service.GetCachedPackages()
 	if err != nil {
 		d.LoadErr = err
+		d.publish()
 		return
 	}
 	d.LoadErr = nil
 	d.Rows = rows
 	d.Version++
+	d.publish()
 }
 
 // beginRefresh reports whether a scan should start. A request that arrives
@@ -208,6 +321,7 @@ func (d *Data) BeginRefresh() bool {
 	}
 	d.Refreshing = true
 	d.RefreshErr = nil
+	d.publish()
 	return true
 }
 
@@ -229,11 +343,13 @@ func (d *Data) applyRefresh(rows []manager.Package, refreshErr, loadErr error) {
 	d.RefreshErr = refreshErr
 	if loadErr != nil {
 		d.LoadErr = loadErr
+		d.publish()
 		return
 	}
 	d.LoadErr = nil
 	d.Rows = rows
 	d.Version++
+	d.publish()
 }
 
 // Describe fills in what a package is, for a row whose manager's listing did not
@@ -252,6 +368,7 @@ func (d *Data) Describe(pkg manager.Package, description string) {
 		}
 		d.Rows[i].Description = description
 		d.Version++
+		d.publish()
 		return
 	}
 }
@@ -318,6 +435,8 @@ func (d *Data) BeginTask(op string, pkgs []manager.Package) bool {
 	for _, pkg := range pkgs {
 		d.Active[Key(pkg)] = op
 	}
+	d.Version++
+	d.publish()
 	return true
 }
 
@@ -326,6 +445,8 @@ func (d *Data) EndTask(pkgs []manager.Package) {
 	for _, pkg := range pkgs {
 		delete(d.Active, Key(pkg))
 	}
+	d.Version++
+	d.publish()
 }
 
 // Running names the operation running for a package, "" when none is.

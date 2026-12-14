@@ -3,6 +3,7 @@
 package list
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,14 +12,20 @@ import (
 	"github.com/RUBisco0211/unipac/source/locales"
 	"github.com/RUBisco0211/unipac/source/views/flight"
 	"github.com/RUBisco0211/unipac/source/views/inventory"
+	"github.com/RUBisco0211/unipac/source/views/kit"
 	"github.com/RUBisco0211/unipac/source/views/parts"
+	"github.com/RUBisco0211/unipac/source/views/uiassets/icons"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
 )
 
 // View renders a filterable, sortable, multi-selectable table of the shared
 // inventory. The same type backs the installed and the outdated page.
+//
+// It is a retained view: Build runs once, and everything below the wiring is
+// signals — the query, the manager filter, the sort, the choice, and the
+// dialogs — which the elements built here follow. Nothing is reread frame by
+// frame, and nothing polls.
 type View struct {
 	// Exported fields are the page's wiring, set once by the window shell;
 	// everything below them is the page's own state.
@@ -34,12 +41,6 @@ type View struct {
 	OnRemove     func(manager.Package, flight.Origin)
 	OnBulkUpdate func([]manager.Package, flight.Origin)
 	OnBulkRemove func([]manager.Package, flight.Origin)
-	// TitleActions builds the buttons this page puts in the title bar, beside
-	// its title and before the tasks button.
-	TitleActions func(*ui.Context)
-	// HoldsToConfirm reports whether answering a destructive confirmation is a
-	// hold rather than a click; nil means a hold.
-	HoldsToConfirm func() bool
 	// OnDetail asks for a package's own page: its description, page, publisher
 	// and location, read from the manager's tool and its registry. The answer
 	// comes back through SetDetail.
@@ -51,367 +52,556 @@ type View struct {
 	// Page is the package page the table opens in a dialog.
 	Page parts.PackagePage
 
-	query string
-	// queryFocus is the search box's handle and queryFocused the focus it had
-	// last build, so coming back to a query selects it for replacing.
-	queryFocus   ui.Handle
-	queryFocused bool
-	managers     map[string]bool
-	// managersOpen is the manager filter popover.
-	managersOpen bool
-	// managersSeen is the manager list version the filter was built for.
-	managersSeen int
-	// knownManagers is the enabled set at the previous sync. It tells whether
-	// the old selection meant "all" before a new manager joins the list.
-	knownManagers map[string]bool
-	table         components.TableVirtualizedState
-	// actions is the column the row's buttons are built in, worked out where the
-	// columns are built: the select checkbox, the shared fields, then this one,
-	// then the trailing pad.
-	actions   int
-	chosen    map[string]struct{}
-	selection ui.Selection[any]
-	sortOrder ui.SortOrder
+	// pal and ctx are what Build was given, kept for the elements made later in
+	// the page — a cell as its row mounts, a dialog as it opens.
+	pal kit.Palette
+	ctx *ui.Context
+	// signals is the inventory's reactive face, read in bindings rather than in
+	// this body: a scan, a running task or a changed manager list wakes what
+	// shows it.
+	signals inventory.Signals
 
-	uninstallOpen   bool
-	uninstallTarget manager.Package
-	bulkOpen        bool
-	bulkTargets     []manager.Package
+	// query is the search text, sortOrder the column the table sorts by, and
+	// chosen the keys of the packages the bulk actions act on.
+	query     *ui.Signal[string]
+	sortOrder *ui.Signal[ui.SortOrder]
+	chosen    *ui.Set[string]
+	// managers is the manager filter: the IDs the user chose, nil for all of
+	// them. A manager enabled later joins the page by itself.
+	managers     *ui.Signal[[]string]
+	managersOpen *ui.Signal[bool]
+	// uninstallOpen and uninstallTarget are the row's confirmation; bulkOpen
+	// and bulkTargets are the bar's.
+	uninstallOpen   *ui.Signal[bool]
+	uninstallTarget *ui.Signal[manager.Package]
+	bulkOpen        *ui.Signal[bool]
+	bulkTargets     *ui.Signal[[]manager.Package]
 
-	theme       *ui.Theme
-	flat        *ui.Theme
-	counts      map[string]int
-	countsTotal int
-	countsSeen  struct {
-		version  int
-		managers int
-		query    string
-	}
-
-	// cursor is the row last chosen, which a plain click sets: the panel follows
-	// what the user clicked last, while the checkboxes stay in charge of the
-	// selection the bulk actions act on.
-	cursor int
-	// opened is the package whose page the panel shows, and detail the page
-	// itself once it has been read. seq drops an answer that arrives after the
-	// user opened another package.
-	opened        *manager.Package
-	detail        manager.Detail
-	detailLoading bool
-	detailErr     string
-	seq           int
-
-	rows    []manager.Package
-	applied struct {
-		version int
-		filter  string
-		query   string
-	}
+	// enabled, selected, rows, counts, mode and refreshError are derived from
+	// the above and the inventory: what the page shows follows them.
+	enabled  *ui.Memo[[]string]
+	selected *ui.Memo[[]string]
+	rows     *ui.Memo[[]manager.Package]
+	counts   *ui.Memo[managerCount]
+	mode     *ui.Memo[bodyMode]
+	// hasPackage tells whether the package page has a package, which is what
+	// makes its dialog.
+	hasPackage   *ui.Memo[bool]
+	refreshError *ui.Memo[string]
+	// table is the table the body last made, which a test scrolls and asks what
+	// it shows; it goes with the body when the page has no rows to show.
+	table *ui.TableElement[manager.Package, string]
 }
 
-func (l *View) Build(c *ui.Context) {
-	l.Sync()
-	ui.Column(c).Fill().Gap(12).Children(func() {
+// Build makes the page. It runs once, inside the window's view; pal is the
+// wash's palette, which the shell used for the window before making the page.
+func (l *View) Build(pal kit.Palette) {
+	l.setup(pal)
+	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 		// The page inset the toolbar and the table both start from.
-		ui.Column(c).Shrink(0).Gap(12).Padding(0, c.Theme().Space(4), 0, c.Theme().Space(4)).Children(func() {
-			l.toolbar(c)
-			if l.Data.RefreshErr != nil {
-				components.Text(c, locales.PackagesRefreshError(l.Data.RefreshErr.Error())).
-					TextColor(c.Theme().Danger)
-			}
+		ui.Column().Style(s.NoShrink(true), s.Gap(10), s.Padding(12, 16)).Children(func() {
+			l.toolbar()
+			ui.Show(func() bool { return l.refreshError.Get() != "" }, func() {
+				ui.Text(l.refreshError).Style(s.FontSize(12), s.TextColor(pal.Danger))
+			})
 		})
 		// The bar is painted on the body's own box, so it spans the table and
 		// takes no room: nothing moves when a refresh starts or stops.
-		body := ui.Column(c).Fill().Padding(2, 0, 0, 0)
-		body.Children(func() { l.body(c) })
-		if l.Data.Refreshing {
-			parts.LoadingBar(c, body)
-		}
+		body := ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
+		body.Children(func() { l.body() })
+		ui.Watch(l.signals.Refreshing.Get, func(on, _ bool) {
+			if on {
+				parts.LoadingBar(body)
+				return
+			}
+			body.Draw(nil)
+		})
 	})
-	l.uninstallDialog(c)
-	l.bulkDialog(c)
-	l.Page.Build(c, parts.PackagePageOptions{OnOpenURL: l.OnOpenURL, OnReveal: l.OnReveal, ShowLocation: true})
+	l.uninstallDialog()
+	l.bulkDialog()
+	// The package page draws its dialog once a package has been opened, and
+	// the element that shows it is made here: hasPackage wakes as the page
+	// opens, and stays true afterwards, so the dialog stays mounted to close
+	// with its transition.
+	ui.DynamicOn(l.hasPackage.Get, func(bool) {
+		l.Page.Build(parts.PackagePageOptions{Palette: pal, OnOpenURL: l.OnOpenURL, OnReveal: l.OnReveal, ShowLocation: true})
+	})
 }
 
-// sync rebuilds the filtered rows when the inventory or a filter changed. It is
-// pure in-memory work, safe inside a builder.
-func (l *View) Sync() {
-	l.syncManagerFilter()
-	filter := l.filterKey()
-	if l.applied.version == l.Data.Version &&
-		l.applied.filter == filter &&
-		l.applied.query == l.query {
+// setup makes the page's state: its signals, and what it derives from them. A
+// body may make a signal, whose value it gives; it writes none. It runs again
+// when the window remakes its shell, as another wash does, and keeps what the
+// first run made so that the page shows the same filter and choice.
+func (l *View) setup(pal kit.Palette) {
+	l.pal = pal
+	l.ctx = ui.Current()
+	l.signals = l.Data.Bind()
+	if l.query == nil {
+		l.query = ui.NewSignal("")
+		l.sortOrder = ui.NewSignal(ui.SortOrder{Column: "name"})
+		l.chosen = ui.NewSet[string]()
+		l.managers = ui.NewSignalFunc([]string(nil), sameStrings)
+		l.managersOpen = ui.NewSignal(false)
+		l.uninstallOpen = ui.NewSignal(false)
+		l.uninstallTarget = ui.NewSignalFunc(manager.Package{}, nil)
+		l.bulkOpen = ui.NewSignal(false)
+		l.bulkTargets = ui.NewSignalFunc([]manager.Package(nil), nil)
+	}
+
+	// The package page keeps its own dialog state; it is made here so that
+	// hasPackage can follow it before the dialog exists.
+	if l.Page.Open == nil {
+		l.Page.Open = ui.NewSignal(false)
+	}
+	// Derived memos and the pruning watch belong to the mounted view owner, so
+	// recreate them on each mount while keeping the input signals above.
+	l.enabled = ui.NewMemoFunc(l.enabledManagers, sameStrings)
+	l.selected = ui.NewMemoFunc(l.filterSelection, sameStrings)
+	l.rows = ui.NewMemoFunc(l.computeRows, samePackages)
+	l.counts = ui.NewMemoFunc(l.managerCounts, sameCounts)
+	l.refreshError = ui.NewMemo(l.refreshErrorText)
+	l.mode = ui.NewMemo(l.bodyMode)
+	l.hasPackage = ui.NewMemo(l.packageShowing)
+	// A package the page stops showing leaves the choice, so a bulk action
+	// never touches a row the user cannot see.
+	ui.WatchFunc(l.rows.Get, l.pruneSelection, samePackages)
+}
+
+// sameStrings and samePackages compare the slices the page's signals hold, so
+// that setting the same values again wakes nothing.
+func sameStrings(a, b []string) bool { return slices.Equal(a, b) }
+
+func samePackages(a, b []manager.Package) bool { return slices.Equal(a, b) }
+
+// enabledManagers names the managers UniPac uses, in the inventory's order.
+func (l *View) enabledManagers() []string {
+	l.signals.ManagersVersion.Get()
+	out := make([]string, 0, len(l.Data.Managers))
+	for _, info := range l.Data.Managers {
+		if info.Enabled {
+			out = append(out, info.ID)
+		}
+	}
+	return out
+}
+
+// filterSelection is the manager filter as it applies: the managers the user
+// chose that are still enabled, or every enabled manager when none are left —
+// the ones chosen went away, and the page shows what remains rather than an
+// empty table.
+func (l *View) filterSelection() []string {
+	enabled := l.enabled.Get()
+	chosen := l.managers.Get()
+	if chosen == nil {
+		return enabled
+	}
+	kept := make([]string, 0, len(chosen))
+	for _, id := range chosen {
+		if slices.Contains(enabled, id) {
+			kept = append(kept, id)
+		}
+	}
+	if len(kept) == 0 {
+		return enabled
+	}
+	slices.Sort(kept)
+	return kept
+}
+
+// setManager adds a manager to the filter or takes it out.
+func (l *View) setManager(id string, on bool) {
+	current := l.selected.Peek()
+	next := make([]string, 0, len(current)+1)
+	for _, chosen := range current {
+		if chosen != id {
+			next = append(next, chosen)
+		}
+	}
+	if on {
+		next = append(next, id)
+	}
+	slices.Sort(next)
+	l.managers.Set(next)
+}
+
+// setAllManagers selects every manager or, unchecked, none: a filter of no
+// manager shows the ones that remain, as filterSelection says, so the page is
+// never left with nothing.
+func (l *View) setAllManagers(on bool) {
+	if on {
+		l.managers.Set(nil)
 		return
 	}
-	l.applied.version = l.Data.Version
-	l.applied.filter = filter
-	l.applied.query = l.query
-	l.Rebuild()
+	l.managers.Set([]string{})
 }
 
-// syncManagerFilter keeps the multi-select valid when the manager list changes:
-// a turned-off manager leaves the selection, and if everything was selected the
-// new enabled set is selected too.
-func (l *View) syncManagerFilter() {
-	if l.managers != nil && l.managersSeen == l.Data.ManagersVersion {
-		return
-	}
-	previousAll := l.managers == nil || l.allManagersSelectedFor(l.knownManagers)
-	enabled := make([]string, 0, len(l.Data.Managers))
-	next := make(map[string]bool, len(l.Data.Managers))
-	known := make(map[string]bool, len(l.Data.Managers))
-	for _, info := range l.Data.Managers {
-		if !info.Enabled {
-			continue
-		}
-		enabled = append(enabled, info.ID)
-		known[info.ID] = true
-		if previousAll || l.managers[info.ID] {
-			next[info.ID] = true
-		}
-	}
-	if len(next) == 0 && !previousAll {
-		// The managers that were selected went away; fall back to all of the
-		// remaining ones rather than leaving the page empty.
-		for _, id := range enabled {
-			next[id] = true
-		}
-	}
-	l.managers = next
-	l.knownManagers = known
-	l.managersSeen = l.Data.ManagersVersion
-}
-
-// allManagersSelectedFor reports whether the selection covers every manager in
-// ids. It is used against the previous enabled set, before a newly enabled
-// manager is added to the current one.
-func (l *View) allManagersSelectedFor(ids map[string]bool) bool {
-	if len(ids) == 0 {
-		return false
-	}
-	for id := range ids {
-		if !l.managers[id] {
-			return false
-		}
-	}
-	return true
-}
-
-func (l *View) allManagersSelected() bool {
-	enabled := 0
-	for _, info := range l.Data.Managers {
-		if !info.Enabled {
-			continue
-		}
-		enabled++
-		if !l.managers[info.ID] {
-			return false
-		}
-	}
-	return enabled > 0
-}
-
-// filterKey identifies the selected managers so sync can tell a filter change
-// from an unrelated rebuild.
-func (l *View) filterKey() string {
-	ids := make([]string, 0, len(l.managers))
-	for id, on := range l.managers {
-		if on {
-			ids = append(ids, id)
-		}
-	}
-	slices.Sort(ids)
-	return strings.Join(ids, ",")
-}
-
-func (l *View) Rebuild() {
-	l.rows = l.rows[:0]
+// computeRows is the page's rows: what the inventory holds, in this page's
+// scope, under the manager filter and the query, in the sort's order.
+func (l *View) computeRows() []manager.Package {
+	l.signals.Version.Get()
+	filter := l.selected.Get()
+	query := l.query.Get()
+	order := l.sortOrder.Get()
+	rows := make([]manager.Package, 0, len(l.Data.Rows))
 	for _, pkg := range l.Data.Rows {
 		if l.OutdatedOnly && !pkg.Outdated {
 			continue
 		}
-		if !l.managers[pkg.Manager] {
+		if !slices.Contains(filter, pkg.Manager) {
 			continue
 		}
-		if !inventory.Matches(pkg, l.query) {
+		if !inventory.Matches(pkg, query) {
 			continue
 		}
-		l.rows = append(l.rows, pkg)
+		rows = append(rows, pkg)
 	}
-	l.applySort()
-	l.pruneSelection()
+	l.sortRows(rows, order)
+	return rows
 }
 
-// pruneSelection drops keys that the current filters hide, so a bulk action
-// never touches a package the user cannot see.
-func (l *View) pruneSelection() {
-	visible := make(map[string]struct{}, len(l.rows))
-	for _, pkg := range l.rows {
-		visible[inventory.Key(pkg)] = struct{}{}
-	}
-	for key := range l.chosen {
-		if _, seen := visible[key]; !seen {
-			delete(l.chosen, key)
-		}
-	}
-	l.syncSelection()
-}
-
-// isChosen reports whether the package is selected. Selection lives in chosen;
-// the table's Selection only mirrors it so rows can be highlighted.
-func (l *View) isChosen(pkg manager.Package) bool {
-	_, ok := l.chosen[inventory.Key(pkg)]
-	return ok
-}
-
-// choose selects or deselects one package.
-func (l *View) choose(pkg manager.Package, on bool) {
-	if l.chosen == nil {
-		l.chosen = map[string]struct{}{}
-	}
-	key := inventory.Key(pkg)
-	if on {
-		l.chosen[key] = struct{}{}
-	} else {
-		delete(l.chosen, key)
-	}
-	l.syncSelection()
-}
-
-// syncSelection mirrors chosen into the table's selection. The table also
-// selects a row on a plain click, which would clear the rest; restoring from
-// chosen on every change keeps clicks inert and leaves the checkboxes in charge.
-func (l *View) syncSelection() {
-	l.selection.Clear()
-	for key := range l.chosen {
-		l.selection.Add(key)
-	}
-}
-
-// selectColumnWidth is the width of the checkbox column.
-const selectColumnWidth = 40
-
-// firstCellInset is where a row's first cell content starts: the table's leading
-// padding, then the column's own. The header's controls are laid out absolutely,
-// so they take this rather than the container's padding.
-func firstCellInset(t *ui.Theme) float32 {
-	return t.Space(2) + t.Space(2.5)
-}
-
-func (l *View) columns() []ui.TableColumn {
-	columns := []ui.TableColumn{{Title: "", ID: "select", Width: selectColumnWidth, Fixed: true}}
-	columns = append(columns, parts.Fields()...)
-	l.actions = len(columns)
-	columns = append(columns, ui.TableColumn{
-		Title: locales.TableActions(), ID: "actions", Width: 88, Fixed: true, Align: ui.Center,
-	})
-	return columns
-}
-
-func (l *View) applySort() {
-	col := l.sortOrder.Column
-	desc := l.sortOrder.Descending
-	slices.SortStableFunc(l.rows, func(a, b manager.Package) int {
-		var order int
-		switch col {
+// sortRows sorts rows as order says. A column the page does not sort by sorts
+// by name, and a tie between managers by name too, so the order is total.
+func (l *View) sortRows(rows []manager.Package, order ui.SortOrder) {
+	slices.SortStableFunc(rows, func(a, b manager.Package) int {
+		var cmp int
+		switch order.Column {
 		case "manager":
-			order = strings.Compare(
+			cmp = strings.Compare(
 				strings.ToLower(l.Data.Name(a.Manager)),
 				strings.ToLower(l.Data.Name(b.Manager)),
 			)
 		default:
-			order = strings.Compare(a.Name, b.Name)
+			cmp = strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 		}
-		if order == 0 {
-			order = strings.Compare(a.Name, b.Name)
+		if cmp == 0 {
+			cmp = strings.Compare(a.Name, b.Name)
 		}
-		if desc {
-			return -order
+		if order.Descending {
+			return -cmp
 		}
-		return order
+		return cmp
 	})
 }
 
-func (l *View) selectedPackages() []manager.Package {
-	selected := make([]manager.Package, 0, len(l.chosen))
-	for _, pkg := range l.rows {
-		if l.isChosen(pkg) {
-			selected = append(selected, pkg)
+// pruneSelection drops the keys the page stopped showing from the choice.
+func (l *View) pruneSelection(rows, _ []manager.Package) {
+	visible := make(map[string]struct{}, len(rows))
+	for _, pkg := range rows {
+		visible[inventory.Key(pkg)] = struct{}{}
+	}
+	for _, key := range l.chosen.PeekKeys() {
+		if _, shown := visible[key]; !shown {
+			l.chosen.Delete(key)
 		}
 	}
-	return selected
 }
 
-// managerSelect is the multi-select manager filter. The checkboxes are built
-// from the component library rather than a native menu so they follow the
-// theme, and the counts show what each manager contributes to this page.
-func (l *View) managerSelect(c *ui.Context) {
-	t := c.Theme()
-	trigger := components.Button(c, l.managerLabel(), components.ButtonOutline).
-		Width(t.Space(42.5))
-	trigger.Label(locales.SearchManagers())
-	if trigger.Clicked() {
-		l.managersOpen = !l.managersOpen
+// chosenRows are the packages the bulk actions act on: the chosen ones the
+// page shows, so nothing hidden is acted on. It reads the choice of each row it
+// looks at, so the bar follows the ticks and not another row's.
+func (l *View) chosenRows(rows []manager.Package) []manager.Package {
+	out := make([]manager.Package, 0, len(rows))
+	for _, pkg := range rows {
+		if l.chosen.Has(inventory.Key(pkg)) {
+			out = append(out, pkg)
+		}
 	}
-	counts, total := l.managerCounts()
-	components.Popover(c, trigger, &l.managersOpen, func(panel ui.Element) {
-		panel.Width(t.Space(55))
-		components.Text(c, locales.SearchManagers()).FontSize(12).Bold()
-		all := l.allManagersSelected()
-		allLabel := locales.PackagesAllManagers() + " (" + strconv.Itoa(total) + ")"
-		allBox := components.Checkbox(c, &all, allLabel)
-		if allBox.Changed() {
-			for _, info := range l.Data.Managers {
-				if info.Enabled {
-					l.managers[info.ID] = all
-				}
-			}
+	return out
+}
+
+// bulkPackages are the chosen packages an action can act on: only packages that
+// are outdated for an update, and for either only ones nothing is running for.
+func (l *View) bulkPackages(update bool) []manager.Package {
+	// The rows memo holds still for a task starting or ending, so the running
+	// operations and the capabilities are followed here.
+	l.signals.Version.Get()
+	chosen := l.chosenRows(l.rows.Get())
+	out := make([]manager.Package, 0, len(chosen))
+	for _, pkg := range chosen {
+		if l.Data.Running(pkg) != "" {
+			continue
 		}
-		for _, info := range l.Data.Managers {
-			if !info.Enabled {
-				continue
-			}
-			selected := l.managers[info.ID]
-			label := info.Name + " (" + strconv.Itoa(counts[info.ID]) + ")"
-			box := components.Checkbox(c, &selected, label)
-			if box.Changed() {
-				l.managers[info.ID] = selected
-			}
+		if update && !(pkg.Outdated && l.Data.Capabilities(pkg.Manager).Update) {
+			continue
 		}
-	})
+		out = append(out, pkg)
+	}
+	return out
+}
+
+// managerCount is what each manager contributes to the page, and the total,
+// which the filter shows beside each name.
+type managerCount struct {
+	by    map[string]int
+	total int
+}
+
+// sameCounts compares two counts, so that a filter opened again shows what
+// changed and nothing else.
+func sameCounts(a, b managerCount) bool {
+	return a.total == b.total && maps.Equal(a.by, b.by)
 }
 
 // managerCounts counts what each manager contributes to the page as filtered by
 // its own scope and the query, ignoring the manager filter being chosen.
-func (l *View) managerCounts() (map[string]int, int) {
-	if l.counts != nil &&
-		l.countsSeen.version == l.Data.Version &&
-		l.countsSeen.managers == l.Data.ManagersVersion &&
-		l.countsSeen.query == l.query {
-		return l.counts, l.countsTotal
-	}
-	counts := make(map[string]int, len(l.Data.Managers))
-	total := 0
+func (l *View) managerCounts() managerCount {
+	l.signals.Version.Get()
+	query := l.query.Get()
+	count := managerCount{by: make(map[string]int, len(l.Data.Managers))}
 	for _, pkg := range l.Data.Rows {
 		if l.OutdatedOnly && !pkg.Outdated {
 			continue
 		}
-		if !inventory.Matches(pkg, l.query) || !l.Data.Enabled(pkg.Manager) {
+		if !inventory.Matches(pkg, query) || !l.Data.Enabled(pkg.Manager) {
 			continue
 		}
-		counts[pkg.Manager]++
-		total++
+		count.by[pkg.Manager]++
+		count.total++
 	}
-	l.counts, l.countsTotal = counts, total
-	l.countsSeen = struct {
-		version  int
-		managers int
-		query    string
-	}{l.Data.Version, l.Data.ManagersVersion, l.query}
-	return counts, total
+	return count
+}
+
+// refreshErrorText is the last scan's failure, worded for the page, and empty
+// when there is none.
+func (l *View) refreshErrorText() string {
+	message := l.signals.RefreshError.Get()
+	if message == "" {
+		return ""
+	}
+	return locales.PackagesRefreshError(message)
+}
+
+// packageShowing reports whether the package page holds a package, following
+// the dialog's own state so that opening it the first time makes the dialog.
+func (l *View) packageShowing() bool {
+	l.Page.Open.Get()
+	_, showing := l.Page.Pkg()
+	return showing
+}
+
+// bodyMode is what the page's body shows in place of the table.
+type bodyMode int
+
+const (
+	// rowsBody is the table itself.
+	rowsBody bodyMode = iota
+	// errorBody says the inventory could not be read.
+	errorBody
+	// scanningBody says the first scan is running.
+	scanningBody
+	// emptyBody says the page holds nothing.
+	emptyBody
+)
+
+// bodyMode picks what the body shows: an error, a first scan, an empty page, or
+// the table.
+func (l *View) bodyMode() bodyMode {
+	l.signals.Version.Get()
+	rows := l.rows.Get()
+	switch {
+	case l.Data.LoadErr != nil:
+		return errorBody
+	case l.signals.Refreshing.Get() && len(rows) == 0:
+		return scanningBody
+	case len(rows) == 0:
+		return emptyBody
+	}
+	return rowsBody
+}
+
+// actionsColumn is the column the row's buttons are built in: the checkbox and
+// the shared fields come first.
+var actionsColumn = packageColumn + len(parts.Fields())
+
+// selectColumnWidth is the width of the checkbox column.
+const selectColumnWidth = 36
+
+// selectColumn is the column of the box that chooses a row for the bulk
+// actions, and packageColumn the column of the package's own field.
+const (
+	selectColumn  = 0
+	packageColumn = 1
+	// managerField is the shared field of the manager's name, which its
+	// column centers.
+	managerField = 3
+)
+
+// columns are the table's: the row's checkbox, the shared package fields, then
+// the row's actions.
+func (l *View) columns() []ui.TableColumn {
+	columns := make([]ui.TableColumn, 0, len(parts.Fields())+2)
+	columns = append(columns, ui.TableColumn{ID: "select", Width: selectColumnWidth, Fixed: true, Align: s.Center})
+	columns = append(columns, parts.Fields()...)
+	return append(columns, ui.TableColumn{
+		Title: locales.TableActions(), ID: "actions", Width: 88, Fixed: true, Align: s.Center,
+	})
+}
+
+// toolbar is the page's bar: the query, the manager filter, a refresh, and the
+// bulk actions.
+func (l *View) toolbar() {
+	pal := l.pal
+	ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Align(s.End), s.Gap(8)).Children(func() {
+		field := kit.TextField(kit.TextFieldOptions{
+			Palette:     pal,
+			Value:       l.query,
+			Icon:        icons.Search(),
+			Placeholder: locales.PackagesSearchPlaceholder(),
+			Label:       locales.PackagesSearchPlaceholder(),
+			Width:       340,
+		})
+		parts.SearchField(field, l.query)
+
+		l.managerFilter()
+
+		refresh := kit.IconButton(kit.IconButtonOptions{
+			Palette: pal,
+			Icon:    icons.RefreshCw(),
+			Label:   locales.CommonRefresh(),
+			OnClick: func() {
+				if l.OnRefresh != nil {
+					l.OnRefresh()
+				}
+			},
+		})
+		refresh.Disabled(l.signals.Refreshing)
+
+		l.bulkActions()
+	})
+}
+
+// managerFilter is the multi-select manager filter: a button naming the filter
+// now, over a panel of the managers with what each contributes.
+func (l *View) managerFilter() {
+	pal := l.pal
+	trigger := kit.DropdownButton(kit.DropdownButtonOptions{
+		Palette: pal,
+		Label:   func() string { return l.managerLabel(l.enabled.Get(), l.selected.Get()) },
+		Title:   locales.SearchManagers(),
+		Open:    l.managersOpen,
+	})
+	kit.Popover(trigger, kit.PopoverOptions{Palette: pal, Open: l.managersOpen}, func(panel ui.Element) {
+		ui.Dynamic(func() {
+			l.signals.ManagersVersion.Get()
+			counts := l.counts.Get()
+			enabled := l.enabled.Peek()
+			selected := l.selected.Peek()
+			ui.Column().Style(s.Gap(1), s.MinWidth(190)).Children(func() {
+				kit.PopoverHeader(pal, locales.SearchManagers())
+				all := ui.NewSignal(len(enabled) > 0 && len(selected) == len(enabled))
+				perBox := make(map[string]*ui.Signal[bool], len(enabled))
+				syncBoxes := func() {
+					en := l.enabled.Peek()
+					sel := l.selected.Peek()
+					all.Set(len(en) > 0 && len(sel) == len(en))
+					for id, sig := range perBox {
+						sig.Set(slices.Contains(sel, id))
+					}
+				}
+				kit.PopoverCheckRow(pal, all, locales.PackagesAllManagers()+" ("+strconv.Itoa(counts.total)+")").OnChange(func() {
+					l.setAllManagers(all.Peek())
+					syncBoxes()
+				})
+				for _, info := range l.Data.Managers {
+					if !info.Enabled {
+						continue
+					}
+					id := info.ID
+					on := ui.NewSignal(slices.Contains(selected, id))
+					perBox[id] = on
+					kit.PopoverCheckRow(pal, on, info.Name+" ("+strconv.Itoa(counts.by[id])+")").OnChange(func() {
+						l.setManager(id, on.Peek())
+						syncBoxes()
+					})
+				}
+			})
+		})
+	})
 }
 
 // managerLabel names the current filter in the trigger.
+func (l *View) managerLabel(enabled, selected []string) string {
+	switch {
+	case len(enabled) > 0 && len(selected) == len(enabled):
+		return locales.PackagesAllManagers()
+	case len(selected) == 1:
+		return l.Data.Name(selected[0])
+	default:
+		return locales.ManagerCount(len(selected))
+	}
+}
+
+// bulkActions are the bar's two actions. They stay in the bar without a
+// selection, disabled: a toolbar that grows two buttons when a row is chosen
+// moves everything beside them, and the user cannot see what is possible before
+// choosing.
+func (l *View) bulkActions() {
+	pal := l.pal
+	// Only packages that can actually be updated go to the manager: a mixed
+	// selection would otherwise update what is already current.
+	updatable := ui.NewMemoFunc(func() []manager.Package { return l.bulkPackages(true) }, samePackages)
+	removable := ui.NewMemoFunc(func() []manager.Package { return l.bulkPackages(false) }, samePackages)
+
+	l.actionButton(icons.CircleArrowUp(), locales.PackagesBulkUpdate(), canAct(updatable), l.updateRefusal, func(el ui.Element) {
+		if l.OnBulkUpdate != nil {
+			l.OnBulkUpdate(updatable.Peek(), flight.OriginOf(el))
+		}
+	})
+	if !l.AllowRemove {
+		return
+	}
+	remove := l.actionButton(icons.Trash(), locales.PackagesBulkUninstall(), canAct(removable), l.removeRefusal, func(ui.Element) {
+		targets := removable.Peek()
+		if len(targets) == 0 {
+			return
+		}
+		l.bulkTargets.Set(targets)
+		l.bulkOpen.Set(true)
+	})
+	remove.Style(s.TextColor(pal.Danger))
+}
+
+// canAct reports whether a bulk action has anything to act on, which is what
+// enables its button.
+func canAct(targets *ui.Memo[[]manager.Package]) func() bool {
+	return func() bool { return len(targets.Get()) > 0 }
+}
+
+// actionButton is an icon button of a row or of the bar: disabled while it has
+// nothing it can act on, with a tip that says why. The tip hangs on the slot
+// around the button rather than on the button, so that a disabled button, which
+// is the one that needs the reason, shows it: a tip on the button itself would
+// be the inner one.
+func (l *View) actionButton(icon *ui.SVG, label string, enabled func() bool, reason func() string, onClick func(el ui.Element)) ui.Element {
+	slot := parts.ActionSlot()
+	var button ui.Element
+	slot.Children(func() {
+		button = kit.IconButton(kit.IconButtonOptions{
+			Palette: l.pal,
+			Icon:    icon,
+			OnClick: func() {
+				if enabled() {
+					onClick(button)
+				}
+			},
+		})
+		// The button names itself for assistive technology, and the slot
+		// carries the tip: kit gives a labeled icon button one of its own,
+		// which would win as the inner one.
+		button.Label(label)
+		// Disabled is true while the button is off, which is while it has
+		// nothing it can act on.
+		button.Disabled(func() bool { return !enabled() })
+	})
+	slot.Tooltip(func() string {
+		if enabled() {
+			return label
+		}
+		return reason()
+	})
+	return button
+}
+
 // allManagersOff reports whether every package belongs to a manager that is
 // turned off, which is why none of them can be updated.
 func (l *View) allManagersOff(pkgs []manager.Package) bool {
@@ -426,229 +616,289 @@ func (l *View) allManagersOff(pkgs []manager.Package) bool {
 	return true
 }
 
-func (l *View) managerLabel() string {
-	enabled, selected := 0, 0
-	only := ""
-	for _, info := range l.Data.Managers {
-		if !info.Enabled {
-			continue
-		}
-		enabled++
-		if l.managers[info.ID] {
-			selected++
-			only = info.Name
-		}
-	}
+// updateRefusal says why the bulk update cannot run, for the tip that explains
+// the disabled button.
+func (l *View) updateRefusal() string {
+	chosen := l.chosenRows(l.rows.Get())
 	switch {
-	case enabled > 0 && selected == enabled:
-		return locales.PackagesAllManagers()
-	case selected == 1:
-		return only
+	case len(chosen) == 0:
+		return locales.ActionSelectPackages()
+	case l.allManagersOff(chosen):
+		return locales.ActionManagerOff()
+	case l.Data.AnyRunning(chosen):
+		return locales.ActionWorking()
 	default:
-		return locales.ManagerCount(selected)
+		return locales.ActionUpToDate()
 	}
 }
 
-func (l *View) toolbar(c *ui.Context) {
-	ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.End).Gap(8).Children(func() {
-		box := components.TextBox(c, &l.query, components.TextBoxOptions{
-			LeadingIcon: lucide.Search(),
-		}).
-			Placeholder(locales.PackagesSearchPlaceholder()).
-			Label(locales.PackagesSearchPlaceholder()).
-			Width(340)
-		parts.SearchField(c, box, &l.queryFocus, &l.queryFocused, l.query != "")
+// removeRefusal says why the bulk uninstall cannot run.
+func (l *View) removeRefusal() string {
+	if len(l.chosenRows(l.rows.Get())) == 0 {
+		return locales.ActionSelectPackages()
+	}
+	return locales.ActionWorking()
+}
 
-		l.managerSelect(c)
-
-		refreshLabel := locales.CommonRefresh()
-		if l.Data.Refreshing {
-			refreshLabel = locales.CommonRefreshing()
-		}
-		refresh := components.IconButton(c, lucide.RefreshCcw(), refreshLabel, components.IconButtonPlain)
-		refresh.Disabled(l.Data.Refreshing)
-		if refresh.Clicked() && l.OnRefresh != nil {
-			l.OnRefresh()
-		}
-
-		// The bulk actions stay in the bar without a selection, disabled: a
-		// toolbar that grows two buttons when a row is chosen moves everything
-		// beside them, and the user cannot see what is possible before choosing.
-		selected := l.selectedPackages()
-
-		// Only packages that can actually be updated go to the manager. A mixed
-		// selection would otherwise update what is already current, and a
-		// package already being operated on would start twice.
-		updatable := make([]manager.Package, 0, len(selected))
-		for _, pkg := range selected {
-			if pkg.Outdated && l.Data.Capabilities(pkg.Manager).Update &&
-				l.Data.Running(pkg) == "" {
-				updatable = append(updatable, pkg)
+// body is the table, or what stands in for it: an error, a first scan, or an
+// empty page.
+func (l *View) body() {
+	ui.DynamicOn(func() bodyMode { return l.mode.Get() }, func(mode bodyMode) {
+		switch mode {
+		case errorBody:
+			parts.Placeholder(func() string {
+				return locales.PackagesLoadError(l.signals.LoadError.Get())
+			})
+		case scanningBody:
+			// Nothing cached yet: say what is happening instead of claiming the
+			// inventory is empty.
+			parts.Placeholder(locales.PackagesScanning())
+		case emptyBody:
+			if l.OutdatedOnly {
+				parts.Placeholder(locales.OutdatedEmpty())
+				return
 			}
-		}
-		canBulkUpdate := len(updatable) > 0
-		updateSlot := parts.ActionSlot(c)
-		updateSlot.Children(func() {
-			bulkUpdate := components.IconButton(c, lucide.CircleArrowUp(), locales.PackagesBulkUpdate(), components.IconButtonPlain)
-			bulkUpdate.Disabled(!canBulkUpdate)
-			if bulkUpdate.Clicked() && canBulkUpdate && l.OnBulkUpdate != nil {
-				l.OnBulkUpdate(updatable, flight.OriginOf(bulkUpdate))
-			}
-		})
-		updateReason := ""
-		switch {
-		case canBulkUpdate:
-		case len(selected) == 0:
-			updateReason = locales.ActionSelectPackages()
-		case l.allManagersOff(selected):
-			updateReason = locales.ActionManagerOff()
-		case l.Data.AnyRunning(selected):
-			updateReason = locales.ActionWorking()
+			parts.Placeholder(locales.PackagesEmpty())
 		default:
-			updateReason = locales.ActionUpToDate()
+			l.tableBody()
 		}
-		parts.ActionTooltip(c, updateSlot, canBulkUpdate, updateReason)
-
-		if !l.AllowRemove {
-			return
-		}
-		removable := make([]manager.Package, 0, len(selected))
-		for _, pkg := range selected {
-			if l.Data.Running(pkg) == "" {
-				removable = append(removable, pkg)
-			}
-		}
-		canBulkRemove := len(removable) > 0
-		removeSlot := parts.ActionSlot(c)
-		removeSlot.Children(func() {
-			bulkRemove := components.IconButton(c, lucide.Trash(), locales.PackagesBulkUninstall(), components.IconButtonPlain)
-			bulkRemove.TextColor(c.Theme().Danger)
-			bulkRemove.Disabled(!canBulkRemove)
-			if bulkRemove.Clicked() && canBulkRemove {
-				l.bulkTargets = removable
-				l.bulkOpen = true
-			}
-		})
-		removeReason := locales.ActionWorking()
-		if len(selected) == 0 {
-			removeReason = locales.ActionSelectPackages()
-		}
-		parts.ActionTooltip(c, removeSlot, canBulkRemove, removeReason)
 	})
 }
 
-// allSelected reports whether every visible row is chosen.
-func (l *View) allSelected() bool {
-	if len(l.rows) == 0 {
+// tableBody is the table itself, in the page's own inset.
+func (l *View) tableBody() {
+	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Padding(0, 12, 8, 12)).Children(func() {
+		tb := kit.Table(l.rows, inventory.Key, kit.TableOptions[manager.Package, string]{
+			Palette:   l.pal,
+			Columns:   l.columns(),
+			Cell:      l.cell,
+			RowHeight: 54,
+			Label:     locales.NavPackages(),
+			Round:     true,
+		})
+		tb.Sort(l.sortOrder).
+			SelectMany(l.chosen).
+			RowLabel(func(pkg manager.Package) string { return pkg.Name }).
+			// A click on the row opens its page (the cells carry that), and
+			// Return or a double click on the row the keyboard is on does too:
+			// the checkboxes are what the bulk actions act on, and a click
+			// never changes them.
+			OnActivate(l.open).
+			// A right click keeps the rows chosen as they are, for the menu to
+			// act on the row it landed on.
+			MenuKeepsSelection().
+			// Rows move when a column sorts them: keeping the offset, rather
+			// than the item at the top, stops the table from scrolling along
+			// with it to wherever the sort puts it.
+			KeepOffset(true).
+			CellMenu(func(m *ui.Menu, pkg manager.Package, _ int) { l.rowMenu(m, pkg) }).
+			HeaderCell(l.headerCell)
+		l.table = tb
+	})
+}
+
+// headerCell fills the header of the checkbox column with the box that chooses
+// every row shown, and the package header with the selection's count, where the
+// user looks after ticking rows.
+func (l *View) headerCell(cell ui.Element, col int) {
+	switch col {
+	case selectColumn:
+		cell.Style(s.Gap(0), s.Padding(0), s.Justify(s.Center), s.Align(s.Center))
+		cell.Children(func() { l.selectAllBox() })
+	case packageColumn:
+		cell.Children(func() {
+			ui.Show(func() bool { return len(l.chosenRows(l.rows.Get())) > 0 }, func() {
+				kit.BadgeFunc(l.pal, kit.BadgeNeutral, func() string {
+					rows := l.rows.Get()
+					return locales.CommonSelectionCount(len(l.chosenRows(rows)), len(rows))
+				})
+			})
+		})
+	}
+}
+
+// selectAllBox is the header's box: ticking it chooses every row shown, and it
+// follows the choice, so that ticking the last row by hand ticks it too.
+func (l *View) selectAllBox() ui.Element {
+	all := ui.NewSignal(l.allChosenNow())
+	ui.Watch(all.Get, func(v, _ bool) {
+		// The box follows the choice as well as driving it, so it acts only
+		// when the choice does not already say what it shows: otherwise
+		// unticking one row would clear them all as the box unticked itself.
+		if v != l.allChosenNow() {
+			l.toggleAll(v)
+		}
+	})
+	ui.Watch(l.allChosen, func(v, _ bool) { all.Set(v) })
+	return kit.Checkbox(l.pal, all, "").Label(locales.PackagesSelectAll())
+}
+
+// allChosen reports whether every row the page shows is chosen, following the
+// rows and the choice: the header's box is ticked while it is true.
+func (l *View) allChosen() bool {
+	rows := l.rows.Get()
+	if len(rows) == 0 {
 		return false
 	}
-	for _, pkg := range l.rows {
-		if !l.isChosen(pkg) {
+	for _, pkg := range rows {
+		if !l.chosen.Has(inventory.Key(pkg)) {
 			return false
 		}
 	}
 	return true
 }
 
-// toggleAll chooses every visible row, or clears the choice.
-func (l *View) toggleAll() {
-	if l.chosen == nil {
-		l.chosen = map[string]struct{}{}
+// allChosenNow is allChosen read once, for the box's starting value.
+func (l *View) allChosenNow() bool {
+	rows := l.rows.Peek()
+	if len(rows) == 0 {
+		return false
 	}
-	if l.allSelected() {
-		clear(l.chosen)
-		l.syncSelection()
-		return
+	for _, pkg := range rows {
+		if !l.chosen.PeekHas(inventory.Key(pkg)) {
+			return false
+		}
 	}
-	for _, pkg := range l.rows {
-		l.chosen[inventory.Key(pkg)] = struct{}{}
-	}
-	l.syncSelection()
+	return true
 }
 
-func (l *View) body(c *ui.Context) {
-	switch {
-	case l.Data.LoadErr != nil:
-		parts.Placeholder(c, locales.PackagesLoadError(l.Data.LoadErr.Error()))
-	case l.Data.Refreshing && len(l.rows) == 0:
-		// Nothing cached yet: say what is happening instead of claiming the
-		// inventory is empty.
-		parts.Placeholder(c, locales.PackagesScanning())
-	case len(l.rows) == 0:
-		if l.OutdatedOnly {
-			parts.Placeholder(c, locales.OutdatedEmpty())
-			return
-		}
-		parts.Placeholder(c, locales.PackagesEmpty())
+// toggleAll chooses every row the page shows, or takes them all out.
+func (l *View) toggleAll(on bool) {
+	for _, pkg := range l.rows.Peek() {
+		l.chosen.Set(inventory.Key(pkg), on)
+	}
+}
+
+// followedSignal is the signal a box that shows a choice needs: it follows
+// follow, so that a select-all or Cmd+A ticks it, and writes what the user
+// clicked back through set. The page's choice lives in its own set, so the box
+// cannot hold it directly.
+func followedSignal(initial bool, follow func() bool, set func(bool)) *ui.Signal[bool] {
+	on := ui.NewSignal(initial)
+	ui.Watch(on.Get, func(v, _ bool) { set(v) })
+	ui.Watch(follow, func(v, _ bool) { on.Set(v) })
+	return on
+}
+
+// cell makes one field of a row.
+func (l *View) cell(pkg manager.Package, col int) {
+	switch col {
+	case selectColumn:
+		key := inventory.Key(pkg)
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+			kit.Checkbox(l.pal, followedSignal(l.chosen.PeekHas(key), func() bool { return l.chosen.Has(key) }, func(on bool) {
+				l.chosen.Set(key, on)
+			}), "").Label(pkg.Name)
+		})
+	case actionsColumn:
+		l.rowActions(pkg)
 	default:
-		l.syncSelection()
-		l.table.Sort = &l.sortOrder
-		l.table.OnSort = func() { l.applySort() }
-		l.table.List.Selection = &l.selection
-		// A plain click is inert for the selection — the checkboxes are in
-		// charge of that — so it is what opens a package's page: the cursor is
-		// the row last chosen, and the keys move it too.
-		l.table.List.Selected = &l.cursor
-		l.table.List.OnChange = l.rowChosen
-		l.table.List.OnSubmit = func(row int) { l.open(row) }
-		l.table.List.Key = func(row int) any { return inventory.Key(l.rows[row]) }
-		// Rows move when a column sorts them. Keeping the offset, rather than
-		// the item at the top, is what stops the table from scrolling along
-		// with that item to wherever the sort puts it.
-		l.table.List.KeepOffset = true
-		t := c.Theme()
-		// Space(2) either side of the table: Onevra gives a header cell and a row
-		// cell the same padding and has no per-column inset, so the table's own
-		// edge is where the first cell's padding, header included, goes.
-		ui.Column(c).Fill().Padding(0, t.Space(2), 0, t.Space(2)).Children(func() {
-			components.TableVirtualized(c, &l.table, l.columns(), len(l.rows), func(row, col int) {
-				l.cell(c, row, col)
-			}).
-				// The vertical indicator stays: it is what says how far down the
-				// list goes. The sideways one is noise here, since a column only
-				// overflows after the user widens it past the window, and the
-				// header scrolls with the rows so nothing is hidden.
-				ScrollbarAxes(false, true).
-				Fill()
-			// The table header only takes text, so the select-all control is
-			// laid over the first header cell, on the same padding the cells use.
-			ui.Row(c).Absolute().Top(0).Left(firstCellInset(t)).Height(t.Space(8)).
-				AlignItems(ui.Center).Children(func() {
-				all := l.allSelected()
-				box := components.Checkbox(c, &all, "").Label(locales.PackagesSelectAll())
-				if box.Changed() {
-					l.toggleAll()
-				}
-			})
-			if len(l.chosen) > 0 {
-				titleWidth, _ := c.MeasureText(0, ui.Span{Text: locales.TablePackage(), Weight: 600})
-				left := firstCellInset(t) + selectColumnWidth + titleWidth + t.Space(2)
-				ui.Row(c).Absolute().Top(0).Left(left).Height(t.Space(8)).
-					AlignItems(ui.Center).Children(func() {
-					// Badge pins itself to the cross-start; centre it on the
-					// header's title line instead.
-					components.Badge(c, locales.CommonSelectionCount(len(l.chosen), len(l.rows))).
-						AlignSelf(ui.Center)
-				})
-			}
+		// The cell fills its column, so a click anywhere in the row reads its
+		// package: the pointer does not have to find the text, and the
+		// checkboxes stay the only thing that changes what the bar acts on.
+		field := ui.Row().Style(s.Grow(1), s.AlignSelf(s.Stretch), s.MinWidth(0))
+		if col == packageColumn+managerField {
+			// The manager's column centers what it holds.
+			field.Style(s.Justify(s.Center))
+		}
+		field.OnClick(func() { l.open(pkg) })
+		field.Children(func() {
+			parts.Cell(pkg, col-packageColumn, l.Data.Name, inventory.MarkNone)
 		})
 	}
 }
 
-// rowChosen runs when the table's cursor moved: the checkboxes own the selection,
-// so the click's own choice is undone, and the package it landed on opens.
-func (l *View) rowChosen() {
-	l.syncSelection()
-	l.open(l.cursor)
+// rowActions are a row's buttons, under the same rules as its menu.
+func (l *View) rowActions(pkg manager.Package) {
+	ui.Row().Style(s.Gap(2), s.Align(s.Center), s.Justify(s.End)).Children(func() {
+		canUpdate := func() bool {
+			l.signals.Version.Get()
+			return pkg.Outdated && l.Data.Capabilities(pkg.Manager).Update && l.Data.Running(pkg) == ""
+		}
+		l.actionButton(icons.CircleArrowUp(), locales.ActionsUpdate(), canUpdate, func() string {
+			l.signals.Version.Get()
+			switch {
+			case l.Data.Running(pkg) != "":
+				return locales.ActionWorking()
+			case !l.Data.Enabled(pkg.Manager):
+				return locales.ActionManagerOff()
+			case !l.Data.Capabilities(pkg.Manager).Update:
+				return locales.ActionUnsupported()
+			case !pkg.Outdated:
+				return locales.ActionUpToDate()
+			}
+			return ""
+		}, func(el ui.Element) {
+			if l.OnUpdate != nil {
+				l.OnUpdate(pkg, flight.OriginOf(el))
+			}
+		})
+
+		if !l.AllowRemove {
+			return
+		}
+		canRemove := func() bool {
+			l.signals.Version.Get()
+			return l.Data.Capabilities(pkg.Manager).Uninstall && l.Data.Running(pkg) == ""
+		}
+		remove := l.actionButton(icons.Trash(), locales.ActionsUninstall(), canRemove, func() string {
+			l.signals.Version.Get()
+			switch {
+			case l.Data.Running(pkg) != "":
+				return locales.ActionWorking()
+			case !l.Data.Enabled(pkg.Manager):
+				return locales.ActionManagerOff()
+			case !l.Data.Capabilities(pkg.Manager).Uninstall:
+				return locales.ActionUnsupported()
+			}
+			return ""
+		}, func(ui.Element) {
+			l.uninstallTarget.Set(pkg)
+			l.uninstallOpen.Set(true)
+		})
+		remove.Style(s.TextColor(l.pal.Danger))
+	})
 }
 
-// open shows one package's page in the panel and asks for its facts. Opening the
-// package already showing reads nothing again.
-func (l *View) open(row int) {
-	if row < 0 || row >= len(l.rows) {
+// rowMenu is a package row's context menu. It offers the page the row opens and
+// the actions its buttons carry, under the same rules those buttons follow, so
+// a right click is never a way around a disabled control.
+func (l *View) rowMenu(m *ui.Menu, pkg manager.Package) {
+	m.Item(locales.PackagesMenuOpen()).OnClick(func() { l.open(pkg) })
+	m.Item(locales.PackagesMenuCopyName()).OnClick(func() {
+		if l.ctx != nil {
+			l.ctx.WriteClipboard(pkg.Name)
+		}
+	})
+	m.Separator()
+	caps := l.Data.Capabilities(pkg.Manager)
+	running := l.Data.Running(pkg)
+	canUpdate := pkg.Outdated && caps.Update && running == ""
+	m.Item(locales.ActionsUpdate()).Disabled(!canUpdate).OnClick(func() {
+		if l.OnUpdate != nil {
+			// The flight starts at the tasks button's own target; a menu has no
+			// press point to fly from, and Origin zero leaves the icon out.
+			l.OnUpdate(pkg, flight.Origin{})
+		}
+	})
+	if !l.AllowRemove {
 		return
 	}
-	pkg := l.rows[row]
+	canRemove := caps.Uninstall && running == ""
+	m.Item(locales.ActionsUninstall()).Disabled(!canRemove).OnClick(func() {
+		l.uninstallTarget.Set(pkg)
+		l.uninstallOpen.Set(true)
+	})
+}
+
+// open shows one package's page in the dialog and asks for its facts. Opening
+// the page already showing reads nothing again: a double click lands two
+// clicks on the same row.
+func (l *View) open(pkg manager.Package) {
+	if current, ok := l.Page.Pkg(); ok && l.Page.Open.Peek() &&
+		current.Name == pkg.Name && current.Manager == pkg.Manager {
+		return
+	}
 	l.Page.Show(pkg)
 	if l.OnDetail == nil {
 		return
@@ -663,201 +913,48 @@ func (l *View) SetDetail(pkg manager.Package, detail manager.Detail, err error) 
 	l.Page.Apply(pkg, detail, err)
 }
 
-func (l *View) cell(c *ui.Context, row, col int) {
-	pkg := l.rows[row]
-	menu := func(m *ui.Menu) { l.rowMenu(c, m, pkg, row) }
-	switch col {
-	case 0:
-		checked := l.isChosen(pkg)
-		ui.Row(c).PopoverMenu(menu).Children(func() {
-			box := components.Checkbox(c, &checked, "").Label(pkg.Name)
-			if box.Changed() {
-				l.choose(pkg, checked)
-			}
-		})
-	case l.actions:
-		l.rowActions(c, pkg)
-	default:
-		field := parts.Cell(c, pkg, col-1, l.Data.Name, inventory.MarkNone)
-		// The package's own field is where the pointer lands to read a row, so
-		// the row's actions hang off it, as they do off the checkbox that starts
-		// the row: a right click there offers what the buttons at the end of the
-		// row do, without crossing the row for them.
-		if col == packageColumn {
-			field.PopoverMenu(menu)
-		}
-	}
-}
-
-// packageColumn is the column of the package's own field: the select checkbox
-// comes before the shared fields.
-const packageColumn = 1
-
-// rowMenu is a package row's context menu. It offers the page the row opens and
-// the actions its buttons carry, under the same rules those buttons follow, so
-// a right click is never a way around a disabled control.
-func (l *View) rowMenu(c *ui.Context, m *ui.Menu, pkg manager.Package, row int) {
-	if m.Item(locales.PackagesMenuOpen()).Chosen() {
-		l.open(row)
-	}
-	if m.Item(locales.PackagesMenuCopyName()).Chosen() {
-		c.WriteClipboard(pkg.Name)
-	}
-	m.Separator()
-	caps := l.Data.Capabilities(pkg.Manager)
-	running := l.Data.Running(pkg)
-	canUpdate := pkg.Outdated && caps.Update && running == ""
-	if m.Item(locales.ActionsUpdate()).Disabled(!canUpdate).Chosen() && canUpdate && l.OnUpdate != nil {
-		// The flight starts at the tasks button's own target; a menu has no
-		// press point to fly from, and Origin zero leaves the icon out.
-		l.OnUpdate(pkg, flight.Origin{})
-	}
-	if !l.AllowRemove {
-		return
-	}
-	canRemove := caps.Uninstall && running == ""
-	if m.Item(locales.ActionsUninstall()).Disabled(!canRemove).Chosen() && canRemove {
-		l.uninstallTarget = pkg
-		l.uninstallOpen = true
-	}
-}
-
-func (l *View) rowActions(c *ui.Context, pkg manager.Package) {
-	caps := l.Data.Capabilities(pkg.Manager)
-	ui.Row(c).Gap(2).AlignItems(ui.Center).Justify(ui.End).Children(func() {
-		running := l.Data.Running(pkg)
-		updating := running == "update"
-		canUpdate := pkg.Outdated && caps.Update && running == ""
-		updateLabel := locales.ActionsUpdate()
-		if updating {
-			updateLabel = locales.ActionsUpdating()
-		}
-		updateSlot := parts.ActionSlot(c)
-		updateSlot.Children(func() {
-			update := components.IconButton(c, lucide.CircleArrowUp(), updateLabel, components.IconButtonPlain)
-			update.Disabled(!canUpdate)
-			if update.Clicked() && canUpdate && l.OnUpdate != nil {
-				l.OnUpdate(pkg, flight.OriginOf(update))
-			}
-		})
-		switch {
-		case updating:
-			// The label already says it is working.
-		case running != "":
-			parts.ActionTooltip(c, updateSlot, canUpdate, locales.ActionWorking())
-		case !l.Data.Enabled(pkg.Manager):
-			parts.ActionTooltip(c, updateSlot, canUpdate, locales.ActionManagerOff())
-		case !caps.Update:
-			parts.ActionTooltip(c, updateSlot, canUpdate, locales.ActionUnsupported())
-		case !pkg.Outdated:
-			parts.ActionTooltip(c, updateSlot, canUpdate, locales.ActionUpToDate())
-		}
-
-		if !l.AllowRemove {
-			return
-		}
-		removing := running == "remove"
-		canRemove := caps.Uninstall && running == ""
-		removeLabel := locales.ActionsUninstall()
-		if removing {
-			removeLabel = locales.ActionsUninstalling()
-		}
-		removeSlot := parts.ActionSlot(c)
-		removeSlot.Children(func() {
-			remove := components.IconButton(c, lucide.Trash(), removeLabel, components.IconButtonPlain)
-			remove.TextColor(c.Theme().Danger)
-			remove.Disabled(!canRemove)
-			if remove.Clicked() && canRemove {
-				l.uninstallTarget = pkg
-				l.uninstallOpen = true
-			}
-		})
-		switch {
-		case removing:
-			// Its own label already says it is working.
-		case running != "":
-			parts.ActionTooltip(c, removeSlot, canRemove, locales.ActionWorking())
-		case !l.Data.Enabled(pkg.Manager):
-			parts.ActionTooltip(c, removeSlot, canRemove, locales.ActionManagerOff())
-		case !caps.Uninstall:
-			parts.ActionTooltip(c, removeSlot, canRemove, locales.ActionUnsupported())
-		}
-	})
-}
-
-// uninstallDialog asks before removing one package; the removal itself is a
-// hold, so a stray click cannot confirm it.
-// holdsToConfirm reports whether the confirm is a hold; the shell wires it to
-// the setting, and a nil wiring keeps the hold.
-func (l *View) holdsToConfirm() bool {
-	return l.HoldsToConfirm == nil || l.HoldsToConfirm()
-}
-
-func (l *View) uninstallDialog(c *ui.Context) {
-	parts.Dialog(c, &l.uninstallOpen, components.DialogOptions{Label: locales.UninstallTitle()}, func(panel ui.Element) {
-		pkg := l.uninstallTarget
-		t := c.Theme()
-		panel.Width(420).Padding(20).Children(func() {
-			ui.Column(c).Gap(12).Children(func() {
-				components.Text(c, locales.UninstallTitle()).FontSize(16).Bold()
-				components.Text(c, locales.UninstallMessage(pkg.Name, l.Data.Name(pkg.Manager))).
-					TextColor(t.TextMuted)
-				ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-					cancel := components.Button(c, locales.CommonCancel(), components.ButtonOutline)
-					if cancel.Clicked() {
-						l.uninstallOpen = false
-					}
-					var confirmed bool
-					if !l.holdsToConfirm() {
-						// The setting answers destructive confirmations with a
-						// click; it is still the danger action.
-						remove := components.Button(c, locales.UninstallConfirm(), components.ButtonOutline)
-						remove.TextColor(t.Danger)
-						if remove.Clicked() {
-							l.uninstallOpen = false
-							if l.OnRemove != nil {
-								l.OnRemove(pkg, flight.OriginOf(remove))
-							}
-						}
-						return
-					}
-					hold := components.HoldToConfirm(c, &confirmed, locales.UninstallConfirm(),
-						components.HoldToConfirmOptions{Tone: components.HoldDanger})
-					if hold.Changed() {
-						l.uninstallOpen = false
-						if l.OnRemove != nil {
-							l.OnRemove(pkg, flight.OriginOf(hold.Element))
-						}
-					}
-				})
+// uninstallDialog asks before removing one package; the removal is the danger
+// button's click.
+func (l *View) uninstallDialog() {
+	pal := l.pal
+	kit.Dialog(pal, l.uninstallOpen, func(panel ui.Element) {
+		pkg := l.uninstallTarget.Peek()
+		panel.Style(s.Width(420))
+		kit.DialogTitle(pal, locales.UninstallTitle())
+		ui.Text(locales.UninstallMessage(pkg.Name, l.Data.Name(pkg.Manager))).Style(
+			s.FontSize(12), s.TextColor(pal.TextMuted), s.Wrap(true),
+		)
+		kit.DialogActions(func() {
+			kit.OutlineButton(pal, locales.CommonCancel(), func() { l.uninstallOpen.Set(false) })
+			var remove ui.Element
+			remove = kit.DangerButton(pal, locales.UninstallConfirm(), func() {
+				l.uninstallOpen.Set(false)
+				if l.OnRemove != nil {
+					l.OnRemove(pkg, flight.OriginOf(remove))
+				}
 			})
 		})
 	})
 }
 
-func (l *View) bulkDialog(c *ui.Context) {
-	parts.Dialog(c, &l.bulkOpen, components.DialogOptions{Label: locales.UninstallBulkTitle()}, func(panel ui.Element) {
-		targets := l.bulkTargets
-		t := c.Theme()
-		panel.Width(440).Padding(20).Children(func() {
-			ui.Column(c).Gap(12).Children(func() {
-				components.Text(c, locales.UninstallBulkTitle()).FontSize(16).Bold()
-				components.Text(c, locales.UninstallBulkMessage(len(targets))).TextColor(t.TextMuted)
-				ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-					cancel := components.Button(c, locales.CommonCancel(), components.ButtonOutline)
-					if cancel.Clicked() {
-						l.bulkOpen = false
-					}
-					var confirmed bool
-					hold := components.HoldToConfirm(c, &confirmed, locales.UninstallConfirm(),
-						components.HoldToConfirmOptions{Tone: components.HoldDanger})
-					if hold.Changed() {
-						l.bulkOpen = false
-						if l.OnBulkRemove != nil {
-							l.OnBulkRemove(targets, flight.OriginOf(hold.Element))
-						}
-					}
-				})
+// bulkDialog asks before removing the chosen packages.
+func (l *View) bulkDialog() {
+	pal := l.pal
+	kit.Dialog(pal, l.bulkOpen, func(panel ui.Element) {
+		targets := l.bulkTargets.Peek()
+		panel.Style(s.Width(440))
+		kit.DialogTitle(pal, locales.UninstallBulkTitle())
+		ui.Text(locales.UninstallBulkMessage(len(targets))).Style(
+			s.FontSize(12), s.TextColor(pal.TextMuted), s.Wrap(true),
+		)
+		kit.DialogActions(func() {
+			kit.OutlineButton(pal, locales.CommonCancel(), func() { l.bulkOpen.Set(false) })
+			var remove ui.Element
+			remove = kit.DangerButton(pal, locales.UninstallConfirm(), func() {
+				l.bulkOpen.Set(false)
+				if l.OnBulkRemove != nil {
+					l.OnBulkRemove(targets, flight.OriginOf(remove))
+				}
 			})
 		})
 	})

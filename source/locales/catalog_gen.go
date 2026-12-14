@@ -36,7 +36,9 @@ func In(locale string) Messages { return Messages{locale} }
 
 // NavPackages says "Installed"
 // in the language the app shows.
-func NavPackages() string { return In(i18n.Locale()).NavPackages() }
+func NavPackages() string {
+	return i18n.Say(func(l string) string { return In(l).NavPackages() })
+}
 
 // NavPackages says "Installed"
 // in the language of msgs.
@@ -46,7 +48,9 @@ func (msgs Messages) NavPackages() string {
 
 // NavOutdated says "Outdated"
 // in the language the app shows.
-func NavOutdated() string { return In(i18n.Locale()).NavOutdated() }
+func NavOutdated() string {
+	return i18n.Say(func(l string) string { return In(l).NavOutdated() })
+}
 
 // NavOutdated says "Outdated"
 // in the language of msgs.
@@ -56,7 +60,9 @@ func (msgs Messages) NavOutdated() string {
 
 // NavSearch says "Discover"
 // in the language the app shows.
-func NavSearch() string { return In(i18n.Locale()).NavSearch() }
+func NavSearch() string {
+	return i18n.Say(func(l string) string { return In(l).NavSearch() })
+}
 
 // NavSearch says "Discover"
 // in the language of msgs.
@@ -66,7 +72,9 @@ func (msgs Messages) NavSearch() string {
 
 // NavSettings says "Settings"
 // in the language the app shows.
-func NavSettings() string { return In(i18n.Locale()).NavSettings() }
+func NavSettings() string {
+	return i18n.Say(func(l string) string { return In(l).NavSettings() })
+}
 
 // NavSettings says "Settings"
 // in the language of msgs.
@@ -76,7 +84,9 @@ func (msgs Messages) NavSettings() string {
 
 // NavBack says "Back"
 // in the language the app shows.
-func NavBack() string { return In(i18n.Locale()).NavBack() }
+func NavBack() string {
+	return i18n.Say(func(l string) string { return In(l).NavBack() })
+}
 
 // NavBack says "Back"
 // in the language of msgs.
@@ -86,7 +96,9 @@ func (msgs Messages) NavBack() string {
 
 // NavForward says "Forward"
 // in the language the app shows.
-func NavForward() string { return In(i18n.Locale()).NavForward() }
+func NavForward() string {
+	return i18n.Say(func(l string) string { return In(l).NavForward() })
+}
 
 // NavForward says "Forward"
 // in the language of msgs.
@@ -96,7 +108,9 @@ func (msgs Messages) NavForward() string {
 
 // SidebarPackages says "Packages"
 // in the language the app shows.
-func SidebarPackages() string { return In(i18n.Locale()).SidebarPackages() }
+func SidebarPackages() string {
+	return i18n.Say(func(l string) string { return In(l).SidebarPackages() })
+}
 
 // SidebarPackages says "Packages"
 // in the language of msgs.
@@ -106,7 +120,9 @@ func (msgs Messages) SidebarPackages() string {
 
 // SidebarApp says "App"
 // in the language the app shows.
-func SidebarApp() string { return In(i18n.Locale()).SidebarApp() }
+func SidebarApp() string {
+	return i18n.Say(func(l string) string { return In(l).SidebarApp() })
+}
 
 // SidebarApp says "App"
 // in the language of msgs.
@@ -114,9 +130,23 @@ func (msgs Messages) SidebarApp() string {
 	return Catalog.Format(msgs.locale, "sidebarApp", nil)
 }
 
+// SidebarToggle says "Toggle sidebar"
+// in the language the app shows.
+func SidebarToggle() string {
+	return i18n.Say(func(l string) string { return In(l).SidebarToggle() })
+}
+
+// SidebarToggle says "Toggle sidebar"
+// in the language of msgs.
+func (msgs Messages) SidebarToggle() string {
+	return Catalog.Format(msgs.locale, "sidebarToggle", nil)
+}
+
 // PackagesSearchPlaceholder says "Search by name or description"
 // in the language the app shows.
-func PackagesSearchPlaceholder() string { return In(i18n.Locale()).PackagesSearchPlaceholder() }
+func PackagesSearchPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).PackagesSearchPlaceholder() })
+}
 
 // PackagesSearchPlaceholder says "Search by name or description"
 // in the language of msgs.
@@ -126,7 +156,9 @@ func (msgs Messages) PackagesSearchPlaceholder() string {
 
 // PackagesAllManagers says "All managers"
 // in the language the app shows.
-func PackagesAllManagers() string { return In(i18n.Locale()).PackagesAllManagers() }
+func PackagesAllManagers() string {
+	return i18n.Say(func(l string) string { return In(l).PackagesAllManagers() })
+}
 
 // PackagesAllManagers says "All managers"
 // in the language of msgs.
@@ -136,7 +168,9 @@ func (msgs Messages) PackagesAllManagers() string {
 
 // CommonRefresh says "Refresh"
 // in the language the app shows.
-func CommonRefresh() string { return In(i18n.Locale()).CommonRefresh() }
+func CommonRefresh() string {
+	return i18n.Say(func(l string) string { return In(l).CommonRefresh() })
+}
 
 // CommonRefresh says "Refresh"
 // in the language of msgs.
@@ -146,7 +180,9 @@ func (msgs Messages) CommonRefresh() string {
 
 // CommonRefreshing says "Refreshing…"
 // in the language the app shows.
-func CommonRefreshing() string { return In(i18n.Locale()).CommonRefreshing() }
+func CommonRefreshing() string {
+	return i18n.Say(func(l string) string { return In(l).CommonRefreshing() })
+}
 
 // CommonRefreshing says "Refreshing…"
 // in the language of msgs.
@@ -156,7 +192,9 @@ func (msgs Messages) CommonRefreshing() string {
 
 // CommonCancel says "Cancel"
 // in the language the app shows.
-func CommonCancel() string { return In(i18n.Locale()).CommonCancel() }
+func CommonCancel() string {
+	return i18n.Say(func(l string) string { return In(l).CommonCancel() })
+}
 
 // CommonCancel says "Cancel"
 // in the language of msgs.
@@ -166,7 +204,9 @@ func (msgs Messages) CommonCancel() string {
 
 // PackagesBulkUpdate says "Update selected"
 // in the language the app shows.
-func PackagesBulkUpdate() string { return In(i18n.Locale()).PackagesBulkUpdate() }
+func PackagesBulkUpdate() string {
+	return i18n.Say(func(l string) string { return In(l).PackagesBulkUpdate() })
+}
 
 // PackagesBulkUpdate says "Update selected"
 // in the language of msgs.
@@ -176,7 +216,9 @@ func (msgs Messages) PackagesBulkUpdate() string {
 
 // PackagesBulkUninstall says "Uninstall selected"
 // in the language the app shows.
-func PackagesBulkUninstall() string { return In(i18n.Locale()).PackagesBulkUninstall() }
+func PackagesBulkUninstall() string {
+	return i18n.Say(func(l string) string { return In(l).PackagesBulkUninstall() })
+}
 
 // PackagesBulkUninstall says "Uninstall selected"
 // in the language of msgs.
@@ -186,7 +228,9 @@ func (msgs Messages) PackagesBulkUninstall() string {
 
 // PackagesSelectAll says "Select all"
 // in the language the app shows.
-func PackagesSelectAll() string { return In(i18n.Locale()).PackagesSelectAll() }
+func PackagesSelectAll() string {
+	return i18n.Say(func(l string) string { return In(l).PackagesSelectAll() })
+}
 
 // PackagesSelectAll says "Select all"
 // in the language of msgs.
@@ -196,7 +240,9 @@ func (msgs Messages) PackagesSelectAll() string {
 
 // PackagesEmpty says "No packages found"
 // in the language the app shows.
-func PackagesEmpty() string { return In(i18n.Locale()).PackagesEmpty() }
+func PackagesEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).PackagesEmpty() })
+}
 
 // PackagesEmpty says "No packages found"
 // in the language of msgs.
@@ -206,7 +252,9 @@ func (msgs Messages) PackagesEmpty() string {
 
 // PackagesLoadError says "Failed to load installed packages: {error}"
 // in the language the app shows.
-func PackagesLoadError(error string) string { return In(i18n.Locale()).PackagesLoadError(error) }
+func PackagesLoadError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).PackagesLoadError(error) })
+}
 
 // PackagesLoadError says "Failed to load installed packages: {error}"
 // in the language of msgs.
@@ -216,7 +264,9 @@ func (msgs Messages) PackagesLoadError(error string) string {
 
 // PackagesRefreshError says "Refresh failed: {error}"
 // in the language the app shows.
-func PackagesRefreshError(error string) string { return In(i18n.Locale()).PackagesRefreshError(error) }
+func PackagesRefreshError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).PackagesRefreshError(error) })
+}
 
 // PackagesRefreshError says "Refresh failed: {error}"
 // in the language of msgs.
@@ -226,7 +276,9 @@ func (msgs Messages) PackagesRefreshError(error string) string {
 
 // OutdatedEmpty says "No outdated packages"
 // in the language the app shows.
-func OutdatedEmpty() string { return In(i18n.Locale()).OutdatedEmpty() }
+func OutdatedEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).OutdatedEmpty() })
+}
 
 // OutdatedEmpty says "No outdated packages"
 // in the language of msgs.
@@ -236,7 +288,9 @@ func (msgs Messages) OutdatedEmpty() string {
 
 // TablePackage says "Package"
 // in the language the app shows.
-func TablePackage() string { return In(i18n.Locale()).TablePackage() }
+func TablePackage() string {
+	return i18n.Say(func(l string) string { return In(l).TablePackage() })
+}
 
 // TablePackage says "Package"
 // in the language of msgs.
@@ -246,7 +300,9 @@ func (msgs Messages) TablePackage() string {
 
 // TableInstalled says "Installed"
 // in the language the app shows.
-func TableInstalled() string { return In(i18n.Locale()).TableInstalled() }
+func TableInstalled() string {
+	return i18n.Say(func(l string) string { return In(l).TableInstalled() })
+}
 
 // TableInstalled says "Installed"
 // in the language of msgs.
@@ -256,7 +312,9 @@ func (msgs Messages) TableInstalled() string {
 
 // TableLatest says "Latest"
 // in the language the app shows.
-func TableLatest() string { return In(i18n.Locale()).TableLatest() }
+func TableLatest() string {
+	return i18n.Say(func(l string) string { return In(l).TableLatest() })
+}
 
 // TableLatest says "Latest"
 // in the language of msgs.
@@ -266,7 +324,9 @@ func (msgs Messages) TableLatest() string {
 
 // TableManager says "Manager"
 // in the language the app shows.
-func TableManager() string { return In(i18n.Locale()).TableManager() }
+func TableManager() string {
+	return i18n.Say(func(l string) string { return In(l).TableManager() })
+}
 
 // TableManager says "Manager"
 // in the language of msgs.
@@ -276,7 +336,9 @@ func (msgs Messages) TableManager() string {
 
 // TableActions says "Actions"
 // in the language the app shows.
-func TableActions() string { return In(i18n.Locale()).TableActions() }
+func TableActions() string {
+	return i18n.Say(func(l string) string { return In(l).TableActions() })
+}
 
 // TableActions says "Actions"
 // in the language of msgs.
@@ -286,7 +348,9 @@ func (msgs Messages) TableActions() string {
 
 // TableNoDescription says "No description"
 // in the language the app shows.
-func TableNoDescription() string { return In(i18n.Locale()).TableNoDescription() }
+func TableNoDescription() string {
+	return i18n.Say(func(l string) string { return In(l).TableNoDescription() })
+}
 
 // TableNoDescription says "No description"
 // in the language of msgs.
@@ -296,7 +360,9 @@ func (msgs Messages) TableNoDescription() string {
 
 // ActionsUpdate says "Update"
 // in the language the app shows.
-func ActionsUpdate() string { return In(i18n.Locale()).ActionsUpdate() }
+func ActionsUpdate() string {
+	return i18n.Say(func(l string) string { return In(l).ActionsUpdate() })
+}
 
 // ActionsUpdate says "Update"
 // in the language of msgs.
@@ -306,7 +372,9 @@ func (msgs Messages) ActionsUpdate() string {
 
 // ActionsUninstall says "Uninstall"
 // in the language the app shows.
-func ActionsUninstall() string { return In(i18n.Locale()).ActionsUninstall() }
+func ActionsUninstall() string {
+	return i18n.Say(func(l string) string { return In(l).ActionsUninstall() })
+}
 
 // ActionsUninstall says "Uninstall"
 // in the language of msgs.
@@ -316,7 +384,9 @@ func (msgs Messages) ActionsUninstall() string {
 
 // ActionsUpdating says "Updating…"
 // in the language the app shows.
-func ActionsUpdating() string { return In(i18n.Locale()).ActionsUpdating() }
+func ActionsUpdating() string {
+	return i18n.Say(func(l string) string { return In(l).ActionsUpdating() })
+}
 
 // ActionsUpdating says "Updating…"
 // in the language of msgs.
@@ -326,7 +396,9 @@ func (msgs Messages) ActionsUpdating() string {
 
 // ActionsUninstalling says "Uninstalling…"
 // in the language the app shows.
-func ActionsUninstalling() string { return In(i18n.Locale()).ActionsUninstalling() }
+func ActionsUninstalling() string {
+	return i18n.Say(func(l string) string { return In(l).ActionsUninstalling() })
+}
 
 // ActionsUninstalling says "Uninstalling…"
 // in the language of msgs.
@@ -336,7 +408,9 @@ func (msgs Messages) ActionsUninstalling() string {
 
 // ActionSelectPackages says "Select packages first"
 // in the language the app shows.
-func ActionSelectPackages() string { return In(i18n.Locale()).ActionSelectPackages() }
+func ActionSelectPackages() string {
+	return i18n.Say(func(l string) string { return In(l).ActionSelectPackages() })
+}
 
 // ActionSelectPackages says "Select packages first"
 // in the language of msgs.
@@ -346,7 +420,9 @@ func (msgs Messages) ActionSelectPackages() string {
 
 // ActionUnsupported says "This manager does not support that action"
 // in the language the app shows.
-func ActionUnsupported() string { return In(i18n.Locale()).ActionUnsupported() }
+func ActionUnsupported() string {
+	return i18n.Say(func(l string) string { return In(l).ActionUnsupported() })
+}
 
 // ActionUnsupported says "This manager does not support that action"
 // in the language of msgs.
@@ -356,7 +432,9 @@ func (msgs Messages) ActionUnsupported() string {
 
 // ActionManagerOff says "This manager is turned off"
 // in the language the app shows.
-func ActionManagerOff() string { return In(i18n.Locale()).ActionManagerOff() }
+func ActionManagerOff() string {
+	return i18n.Say(func(l string) string { return In(l).ActionManagerOff() })
+}
 
 // ActionManagerOff says "This manager is turned off"
 // in the language of msgs.
@@ -366,7 +444,9 @@ func (msgs Messages) ActionManagerOff() string {
 
 // ActionWorking says "An operation is already running on this package"
 // in the language the app shows.
-func ActionWorking() string { return In(i18n.Locale()).ActionWorking() }
+func ActionWorking() string {
+	return i18n.Say(func(l string) string { return In(l).ActionWorking() })
+}
 
 // ActionWorking says "An operation is already running on this package"
 // in the language of msgs.
@@ -376,7 +456,9 @@ func (msgs Messages) ActionWorking() string {
 
 // UninstallTitle says "Uninstall package?"
 // in the language the app shows.
-func UninstallTitle() string { return In(i18n.Locale()).UninstallTitle() }
+func UninstallTitle() string {
+	return i18n.Say(func(l string) string { return In(l).UninstallTitle() })
+}
 
 // UninstallTitle says "Uninstall package?"
 // in the language of msgs.
@@ -387,7 +469,7 @@ func (msgs Messages) UninstallTitle() string {
 // UninstallMessage says "{name} will be uninstalled with {manager}. This cannot be undone."
 // in the language the app shows.
 func UninstallMessage(name string, manager string) string {
-	return In(i18n.Locale()).UninstallMessage(name, manager)
+	return i18n.Say(func(l string) string { return In(l).UninstallMessage(name, manager) })
 }
 
 // UninstallMessage says "{name} will be uninstalled with {manager}. This cannot be undone."
@@ -398,7 +480,9 @@ func (msgs Messages) UninstallMessage(name string, manager string) string {
 
 // UninstallBulkTitle says "Uninstall selected packages?"
 // in the language the app shows.
-func UninstallBulkTitle() string { return In(i18n.Locale()).UninstallBulkTitle() }
+func UninstallBulkTitle() string {
+	return i18n.Say(func(l string) string { return In(l).UninstallBulkTitle() })
+}
 
 // UninstallBulkTitle says "Uninstall selected packages?"
 // in the language of msgs.
@@ -408,7 +492,9 @@ func (msgs Messages) UninstallBulkTitle() string {
 
 // UninstallBulkMessage says "{count} packages will be uninstalled. This cannot be undone."
 // in the language the app shows.
-func UninstallBulkMessage(count int) string { return In(i18n.Locale()).UninstallBulkMessage(count) }
+func UninstallBulkMessage(count int) string {
+	return i18n.Say(func(l string) string { return In(l).UninstallBulkMessage(count) })
+}
 
 // UninstallBulkMessage says "{count} packages will be uninstalled. This cannot be undone."
 // in the language of msgs.
@@ -416,11 +502,13 @@ func (msgs Messages) UninstallBulkMessage(count int) string {
 	return Catalog.Format(msgs.locale, "uninstallBulkMessage", map[string]any{"count": count})
 }
 
-// UninstallConfirm says "Hold to uninstall"
+// UninstallConfirm says "Uninstall"
 // in the language the app shows.
-func UninstallConfirm() string { return In(i18n.Locale()).UninstallConfirm() }
+func UninstallConfirm() string {
+	return i18n.Say(func(l string) string { return In(l).UninstallConfirm() })
+}
 
-// UninstallConfirm says "Hold to uninstall"
+// UninstallConfirm says "Uninstall"
 // in the language of msgs.
 func (msgs Messages) UninstallConfirm() string {
 	return Catalog.Format(msgs.locale, "uninstallConfirm", nil)
@@ -428,7 +516,9 @@ func (msgs Messages) UninstallConfirm() string {
 
 // ToastUninstalled says "Uninstalled"
 // in the language the app shows.
-func ToastUninstalled() string { return In(i18n.Locale()).ToastUninstalled() }
+func ToastUninstalled() string {
+	return i18n.Say(func(l string) string { return In(l).ToastUninstalled() })
+}
 
 // ToastUninstalled says "Uninstalled"
 // in the language of msgs.
@@ -438,7 +528,9 @@ func (msgs Messages) ToastUninstalled() string {
 
 // ToastUpdated says "Updated"
 // in the language the app shows.
-func ToastUpdated() string { return In(i18n.Locale()).ToastUpdated() }
+func ToastUpdated() string {
+	return i18n.Say(func(l string) string { return In(l).ToastUpdated() })
+}
 
 // ToastUpdated says "Updated"
 // in the language of msgs.
@@ -448,7 +540,9 @@ func (msgs Messages) ToastUpdated() string {
 
 // ToastInstalled says "Installed"
 // in the language the app shows.
-func ToastInstalled() string { return In(i18n.Locale()).ToastInstalled() }
+func ToastInstalled() string {
+	return i18n.Say(func(l string) string { return In(l).ToastInstalled() })
+}
 
 // ToastInstalled says "Installed"
 // in the language of msgs.
@@ -458,7 +552,9 @@ func (msgs Messages) ToastInstalled() string {
 
 // SearchField says "Search package name or keyword"
 // in the language the app shows.
-func SearchField() string { return In(i18n.Locale()).SearchField() }
+func SearchField() string {
+	return i18n.Say(func(l string) string { return In(l).SearchField() })
+}
 
 // SearchField says "Search package name or keyword"
 // in the language of msgs.
@@ -468,7 +564,9 @@ func (msgs Messages) SearchField() string {
 
 // SearchAction says "Search"
 // in the language the app shows.
-func SearchAction() string { return In(i18n.Locale()).SearchAction() }
+func SearchAction() string {
+	return i18n.Say(func(l string) string { return In(l).SearchAction() })
+}
 
 // SearchAction says "Search"
 // in the language of msgs.
@@ -478,7 +576,9 @@ func (msgs Messages) SearchAction() string {
 
 // SearchSearching says "Searching…"
 // in the language the app shows.
-func SearchSearching() string { return In(i18n.Locale()).SearchSearching() }
+func SearchSearching() string {
+	return i18n.Say(func(l string) string { return In(l).SearchSearching() })
+}
 
 // SearchSearching says "Searching…"
 // in the language of msgs.
@@ -488,7 +588,9 @@ func (msgs Messages) SearchSearching() string {
 
 // SearchProgress says "Search progress"
 // in the language the app shows.
-func SearchProgress() string { return In(i18n.Locale()).SearchProgress() }
+func SearchProgress() string {
+	return i18n.Say(func(l string) string { return In(l).SearchProgress() })
+}
 
 // SearchProgress says "Search progress"
 // in the language of msgs.
@@ -498,7 +600,9 @@ func (msgs Messages) SearchProgress() string {
 
 // SearchError says "Search failed: {error}"
 // in the language the app shows.
-func SearchError(error string) string { return In(i18n.Locale()).SearchError(error) }
+func SearchError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).SearchError(error) })
+}
 
 // SearchError says "Search failed: {error}"
 // in the language of msgs.
@@ -508,7 +612,9 @@ func (msgs Messages) SearchError(error string) string {
 
 // SearchNoResults says "No packages found matching {query}"
 // in the language the app shows.
-func SearchNoResults(query string) string { return In(i18n.Locale()).SearchNoResults(query) }
+func SearchNoResults(query string) string {
+	return i18n.Say(func(l string) string { return In(l).SearchNoResults(query) })
+}
 
 // SearchNoResults says "No packages found matching {query}"
 // in the language of msgs.
@@ -518,7 +624,9 @@ func (msgs Messages) SearchNoResults(query string) string {
 
 // SearchHint says "Start with a package name, keyword, or tool you want to install"
 // in the language the app shows.
-func SearchHint() string { return In(i18n.Locale()).SearchHint() }
+func SearchHint() string {
+	return i18n.Say(func(l string) string { return In(l).SearchHint() })
+}
 
 // SearchHint says "Start with a package name, keyword, or tool you want to install"
 // in the language of msgs.
@@ -528,7 +636,9 @@ func (msgs Messages) SearchHint() string {
 
 // SettingsGeneral says "General"
 // in the language the app shows.
-func SettingsGeneral() string { return In(i18n.Locale()).SettingsGeneral() }
+func SettingsGeneral() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsGeneral() })
+}
 
 // SettingsGeneral says "General"
 // in the language of msgs.
@@ -536,9 +646,35 @@ func (msgs Messages) SettingsGeneral() string {
 	return Catalog.Format(msgs.locale, "settingsGeneral", nil)
 }
 
+// SettingsSearch says "Search settings"
+// in the language the app shows.
+func SettingsSearch() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSearch() })
+}
+
+// SettingsSearch says "Search settings"
+// in the language of msgs.
+func (msgs Messages) SettingsSearch() string {
+	return Catalog.Format(msgs.locale, "settingsSearch", nil)
+}
+
+// SettingsSearchEmpty says "Nothing matches"
+// in the language the app shows.
+func SettingsSearchEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSearchEmpty() })
+}
+
+// SettingsSearchEmpty says "Nothing matches"
+// in the language of msgs.
+func (msgs Messages) SettingsSearchEmpty() string {
+	return Catalog.Format(msgs.locale, "settingsSearchEmpty", nil)
+}
+
 // SettingsStartupScan says "Scan on launch"
 // in the language the app shows.
-func SettingsStartupScan() string { return In(i18n.Locale()).SettingsStartupScan() }
+func SettingsStartupScan() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsStartupScan() })
+}
 
 // SettingsStartupScan says "Scan on launch"
 // in the language of msgs.
@@ -548,7 +684,9 @@ func (msgs Messages) SettingsStartupScan() string {
 
 // SettingsStartupScanDesc says "Check installed packages as soon as UniPac opens"
 // in the language the app shows.
-func SettingsStartupScanDesc() string { return In(i18n.Locale()).SettingsStartupScanDesc() }
+func SettingsStartupScanDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsStartupScanDesc() })
+}
 
 // SettingsStartupScanDesc says "Check installed packages as soon as UniPac opens"
 // in the language of msgs.
@@ -558,7 +696,9 @@ func (msgs Messages) SettingsStartupScanDesc() string {
 
 // SettingsLogLevel says "Log level"
 // in the language the app shows.
-func SettingsLogLevel() string { return In(i18n.Locale()).SettingsLogLevel() }
+func SettingsLogLevel() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsLogLevel() })
+}
 
 // SettingsLogLevel says "Log level"
 // in the language of msgs.
@@ -568,7 +708,9 @@ func (msgs Messages) SettingsLogLevel() string {
 
 // SettingsLogLevelDesc says "How much detail UniPac writes to its log file"
 // in the language the app shows.
-func SettingsLogLevelDesc() string { return In(i18n.Locale()).SettingsLogLevelDesc() }
+func SettingsLogLevelDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsLogLevelDesc() })
+}
 
 // SettingsLogLevelDesc says "How much detail UniPac writes to its log file"
 // in the language of msgs.
@@ -578,7 +720,9 @@ func (msgs Messages) SettingsLogLevelDesc() string {
 
 // SettingsProxy says "Proxy"
 // in the language the app shows.
-func SettingsProxy() string { return In(i18n.Locale()).SettingsProxy() }
+func SettingsProxy() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsProxy() })
+}
 
 // SettingsProxy says "Proxy"
 // in the language of msgs.
@@ -588,7 +732,9 @@ func (msgs Messages) SettingsProxy() string {
 
 // SettingsProxyPlaceholder says "http://127.0.0.1:7890"
 // in the language the app shows.
-func SettingsProxyPlaceholder() string { return In(i18n.Locale()).SettingsProxyPlaceholder() }
+func SettingsProxyPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsProxyPlaceholder() })
+}
 
 // SettingsProxyPlaceholder says "http://127.0.0.1:7890"
 // in the language of msgs.
@@ -598,7 +744,9 @@ func (msgs Messages) SettingsProxyPlaceholder() string {
 
 // SettingsProxyUseSystem says "Use system proxy"
 // in the language the app shows.
-func SettingsProxyUseSystem() string { return In(i18n.Locale()).SettingsProxyUseSystem() }
+func SettingsProxyUseSystem() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsProxyUseSystem() })
+}
 
 // SettingsProxyUseSystem says "Use system proxy"
 // in the language of msgs.
@@ -608,7 +756,9 @@ func (msgs Messages) SettingsProxyUseSystem() string {
 
 // SettingsProxyApply says "Apply the proxy"
 // in the language the app shows.
-func SettingsProxyApply() string { return In(i18n.Locale()).SettingsProxyApply() }
+func SettingsProxyApply() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsProxyApply() })
+}
 
 // SettingsProxyApply says "Apply the proxy"
 // in the language of msgs.
@@ -618,7 +768,9 @@ func (msgs Messages) SettingsProxyApply() string {
 
 // SettingsLanguage says "Language"
 // in the language the app shows.
-func SettingsLanguage() string { return In(i18n.Locale()).SettingsLanguage() }
+func SettingsLanguage() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsLanguage() })
+}
 
 // SettingsLanguage says "Language"
 // in the language of msgs.
@@ -628,7 +780,9 @@ func (msgs Messages) SettingsLanguage() string {
 
 // SettingsLanguageSystem says "System"
 // in the language the app shows.
-func SettingsLanguageSystem() string { return In(i18n.Locale()).SettingsLanguageSystem() }
+func SettingsLanguageSystem() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsLanguageSystem() })
+}
 
 // SettingsLanguageSystem says "System"
 // in the language of msgs.
@@ -638,7 +792,9 @@ func (msgs Messages) SettingsLanguageSystem() string {
 
 // LogLevelDebug says "Debug"
 // in the language the app shows.
-func LogLevelDebug() string { return In(i18n.Locale()).LogLevelDebug() }
+func LogLevelDebug() string {
+	return i18n.Say(func(l string) string { return In(l).LogLevelDebug() })
+}
 
 // LogLevelDebug says "Debug"
 // in the language of msgs.
@@ -648,7 +804,9 @@ func (msgs Messages) LogLevelDebug() string {
 
 // LogLevelInfo says "Info"
 // in the language the app shows.
-func LogLevelInfo() string { return In(i18n.Locale()).LogLevelInfo() }
+func LogLevelInfo() string {
+	return i18n.Say(func(l string) string { return In(l).LogLevelInfo() })
+}
 
 // LogLevelInfo says "Info"
 // in the language of msgs.
@@ -658,7 +816,9 @@ func (msgs Messages) LogLevelInfo() string {
 
 // LogLevelWarn says "Warning"
 // in the language the app shows.
-func LogLevelWarn() string { return In(i18n.Locale()).LogLevelWarn() }
+func LogLevelWarn() string {
+	return i18n.Say(func(l string) string { return In(l).LogLevelWarn() })
+}
 
 // LogLevelWarn says "Warning"
 // in the language of msgs.
@@ -668,7 +828,9 @@ func (msgs Messages) LogLevelWarn() string {
 
 // LogLevelError says "Error"
 // in the language the app shows.
-func LogLevelError() string { return In(i18n.Locale()).LogLevelError() }
+func LogLevelError() string {
+	return i18n.Say(func(l string) string { return In(l).LogLevelError() })
+}
 
 // LogLevelError says "Error"
 // in the language of msgs.
@@ -678,7 +840,9 @@ func (msgs Messages) LogLevelError() string {
 
 // LogLevelUnknown says "Unknown"
 // in the language the app shows.
-func LogLevelUnknown() string { return In(i18n.Locale()).LogLevelUnknown() }
+func LogLevelUnknown() string {
+	return i18n.Say(func(l string) string { return In(l).LogLevelUnknown() })
+}
 
 // LogLevelUnknown says "Unknown"
 // in the language of msgs.
@@ -688,7 +852,9 @@ func (msgs Messages) LogLevelUnknown() string {
 
 // SettingsExecPathLabel says "Executable path for {name}"
 // in the language the app shows.
-func SettingsExecPathLabel(name string) string { return In(i18n.Locale()).SettingsExecPathLabel(name) }
+func SettingsExecPathLabel(name string) string {
+	return i18n.Say(func(l string) string { return In(l).SettingsExecPathLabel(name) })
+}
 
 // SettingsExecPathLabel says "Executable path for {name}"
 // in the language of msgs.
@@ -698,7 +864,9 @@ func (msgs Messages) SettingsExecPathLabel(name string) string {
 
 // SettingsEnableManager says "Use {name}"
 // in the language the app shows.
-func SettingsEnableManager(name string) string { return In(i18n.Locale()).SettingsEnableManager(name) }
+func SettingsEnableManager(name string) string {
+	return i18n.Say(func(l string) string { return In(l).SettingsEnableManager(name) })
+}
 
 // SettingsEnableManager says "Use {name}"
 // in the language of msgs.
@@ -708,7 +876,9 @@ func (msgs Messages) SettingsEnableManager(name string) string {
 
 // SettingsPathAuto says "Detect automatically"
 // in the language the app shows.
-func SettingsPathAuto() string { return In(i18n.Locale()).SettingsPathAuto() }
+func SettingsPathAuto() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsPathAuto() })
+}
 
 // SettingsPathAuto says "Detect automatically"
 // in the language of msgs.
@@ -718,7 +888,9 @@ func (msgs Messages) SettingsPathAuto() string {
 
 // SettingsApply says "Apply"
 // in the language the app shows.
-func SettingsApply() string { return In(i18n.Locale()).SettingsApply() }
+func SettingsApply() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsApply() })
+}
 
 // SettingsApply says "Apply"
 // in the language of msgs.
@@ -728,7 +900,9 @@ func (msgs Messages) SettingsApply() string {
 
 // SettingsApplyPathFor says "Apply path for {name}"
 // in the language the app shows.
-func SettingsApplyPathFor(name string) string { return In(i18n.Locale()).SettingsApplyPathFor(name) }
+func SettingsApplyPathFor(name string) string {
+	return i18n.Say(func(l string) string { return In(l).SettingsApplyPathFor(name) })
+}
 
 // SettingsApplyPathFor says "Apply path for {name}"
 // in the language of msgs.
@@ -738,7 +912,9 @@ func (msgs Messages) SettingsApplyPathFor(name string) string {
 
 // SettingsRedetect says "Detect again"
 // in the language the app shows.
-func SettingsRedetect() string { return In(i18n.Locale()).SettingsRedetect() }
+func SettingsRedetect() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRedetect() })
+}
 
 // SettingsRedetect says "Detect again"
 // in the language of msgs.
@@ -748,7 +924,9 @@ func (msgs Messages) SettingsRedetect() string {
 
 // SettingsDetecting says "Detecting…"
 // in the language the app shows.
-func SettingsDetecting() string { return In(i18n.Locale()).SettingsDetecting() }
+func SettingsDetecting() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsDetecting() })
+}
 
 // SettingsDetecting says "Detecting…"
 // in the language of msgs.
@@ -758,7 +936,9 @@ func (msgs Messages) SettingsDetecting() string {
 
 // SettingsNotFound says "Executable not found"
 // in the language the app shows.
-func SettingsNotFound() string { return In(i18n.Locale()).SettingsNotFound() }
+func SettingsNotFound() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNotFound() })
+}
 
 // SettingsNotFound says "Executable not found"
 // in the language of msgs.
@@ -768,7 +948,9 @@ func (msgs Messages) SettingsNotFound() string {
 
 // SettingsSaveError says "Could not save settings: {error}"
 // in the language the app shows.
-func SettingsSaveError(error string) string { return In(i18n.Locale()).SettingsSaveError(error) }
+func SettingsSaveError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSaveError(error) })
+}
 
 // SettingsSaveError says "Could not save settings: {error}"
 // in the language of msgs.
@@ -778,7 +960,9 @@ func (msgs Messages) SettingsSaveError(error string) string {
 
 // ActionsInstall says "Install"
 // in the language the app shows.
-func ActionsInstall() string { return In(i18n.Locale()).ActionsInstall() }
+func ActionsInstall() string {
+	return i18n.Say(func(l string) string { return In(l).ActionsInstall() })
+}
 
 // ActionsInstall says "Install"
 // in the language of msgs.
@@ -789,7 +973,7 @@ func (msgs Messages) ActionsInstall() string {
 // CommonSelectionCount says "{selected} / {total}"
 // in the language the app shows.
 func CommonSelectionCount(selected int, total int) string {
-	return In(i18n.Locale()).CommonSelectionCount(selected, total)
+	return i18n.Say(func(l string) string { return In(l).CommonSelectionCount(selected, total) })
 }
 
 // CommonSelectionCount says "{selected} / {total}"
@@ -800,7 +984,9 @@ func (msgs Messages) CommonSelectionCount(selected int, total int) string {
 
 // ActionUpToDate says "Already up to date"
 // in the language the app shows.
-func ActionUpToDate() string { return In(i18n.Locale()).ActionUpToDate() }
+func ActionUpToDate() string {
+	return i18n.Say(func(l string) string { return In(l).ActionUpToDate() })
+}
 
 // ActionUpToDate says "Already up to date"
 // in the language of msgs.
@@ -810,7 +996,9 @@ func (msgs Messages) ActionUpToDate() string {
 
 // PackagesScanning says "Scanning installed packages…"
 // in the language the app shows.
-func PackagesScanning() string { return In(i18n.Locale()).PackagesScanning() }
+func PackagesScanning() string {
+	return i18n.Say(func(l string) string { return In(l).PackagesScanning() })
+}
 
 // PackagesScanning says "Scanning installed packages…"
 // in the language of msgs.
@@ -820,7 +1008,9 @@ func (msgs Messages) PackagesScanning() string {
 
 // ActionsInstalling says "Installing…"
 // in the language the app shows.
-func ActionsInstalling() string { return In(i18n.Locale()).ActionsInstalling() }
+func ActionsInstalling() string {
+	return i18n.Say(func(l string) string { return In(l).ActionsInstalling() })
+}
 
 // ActionsInstalling says "Installing…"
 // in the language of msgs.
@@ -830,7 +1020,9 @@ func (msgs Messages) ActionsInstalling() string {
 
 // NavTasks says "Tasks"
 // in the language the app shows.
-func NavTasks() string { return In(i18n.Locale()).NavTasks() }
+func NavTasks() string {
+	return i18n.Say(func(l string) string { return In(l).NavTasks() })
+}
 
 // NavTasks says "Tasks"
 // in the language of msgs.
@@ -840,7 +1032,9 @@ func (msgs Messages) NavTasks() string {
 
 // TasksEmpty says "No tasks yet"
 // in the language the app shows.
-func TasksEmpty() string { return In(i18n.Locale()).TasksEmpty() }
+func TasksEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).TasksEmpty() })
+}
 
 // TasksEmpty says "No tasks yet"
 // in the language of msgs.
@@ -850,7 +1044,9 @@ func (msgs Messages) TasksEmpty() string {
 
 // TasksEmptyHint says "Install, update or uninstall a package and its console appears here."
 // in the language the app shows.
-func TasksEmptyHint() string { return In(i18n.Locale()).TasksEmptyHint() }
+func TasksEmptyHint() string {
+	return i18n.Say(func(l string) string { return In(l).TasksEmptyHint() })
+}
 
 // TasksEmptyHint says "Install, update or uninstall a package and its console appears here."
 // in the language of msgs.
@@ -860,7 +1056,9 @@ func (msgs Messages) TasksEmptyHint() string {
 
 // TasksSelectTask says "Select a task to see its console"
 // in the language the app shows.
-func TasksSelectTask() string { return In(i18n.Locale()).TasksSelectTask() }
+func TasksSelectTask() string {
+	return i18n.Say(func(l string) string { return In(l).TasksSelectTask() })
+}
 
 // TasksSelectTask says "Select a task to see its console"
 // in the language of msgs.
@@ -870,7 +1068,9 @@ func (msgs Messages) TasksSelectTask() string {
 
 // TasksNoOutput says "This task has not written any output."
 // in the language the app shows.
-func TasksNoOutput() string { return In(i18n.Locale()).TasksNoOutput() }
+func TasksNoOutput() string {
+	return i18n.Say(func(l string) string { return In(l).TasksNoOutput() })
+}
 
 // TasksNoOutput says "This task has not written any output."
 // in the language of msgs.
@@ -880,7 +1080,9 @@ func (msgs Messages) TasksNoOutput() string {
 
 // TasksOutputTruncated says "Earlier output was dropped."
 // in the language the app shows.
-func TasksOutputTruncated() string { return In(i18n.Locale()).TasksOutputTruncated() }
+func TasksOutputTruncated() string {
+	return i18n.Say(func(l string) string { return In(l).TasksOutputTruncated() })
+}
 
 // TasksOutputTruncated says "Earlier output was dropped."
 // in the language of msgs.
@@ -890,7 +1092,9 @@ func (msgs Messages) TasksOutputTruncated() string {
 
 // TasksKindInstall says "Install"
 // in the language the app shows.
-func TasksKindInstall() string { return In(i18n.Locale()).TasksKindInstall() }
+func TasksKindInstall() string {
+	return i18n.Say(func(l string) string { return In(l).TasksKindInstall() })
+}
 
 // TasksKindInstall says "Install"
 // in the language of msgs.
@@ -900,7 +1104,9 @@ func (msgs Messages) TasksKindInstall() string {
 
 // TasksKindUpdate says "Update"
 // in the language the app shows.
-func TasksKindUpdate() string { return In(i18n.Locale()).TasksKindUpdate() }
+func TasksKindUpdate() string {
+	return i18n.Say(func(l string) string { return In(l).TasksKindUpdate() })
+}
 
 // TasksKindUpdate says "Update"
 // in the language of msgs.
@@ -910,7 +1116,9 @@ func (msgs Messages) TasksKindUpdate() string {
 
 // TasksKindUninstall says "Uninstall"
 // in the language the app shows.
-func TasksKindUninstall() string { return In(i18n.Locale()).TasksKindUninstall() }
+func TasksKindUninstall() string {
+	return i18n.Say(func(l string) string { return In(l).TasksKindUninstall() })
+}
 
 // TasksKindUninstall says "Uninstall"
 // in the language of msgs.
@@ -920,7 +1128,9 @@ func (msgs Messages) TasksKindUninstall() string {
 
 // TasksStatusRunning says "Running"
 // in the language the app shows.
-func TasksStatusRunning() string { return In(i18n.Locale()).TasksStatusRunning() }
+func TasksStatusRunning() string {
+	return i18n.Say(func(l string) string { return In(l).TasksStatusRunning() })
+}
 
 // TasksStatusRunning says "Running"
 // in the language of msgs.
@@ -930,7 +1140,9 @@ func (msgs Messages) TasksStatusRunning() string {
 
 // TasksStatusCompleted says "Done"
 // in the language the app shows.
-func TasksStatusCompleted() string { return In(i18n.Locale()).TasksStatusCompleted() }
+func TasksStatusCompleted() string {
+	return i18n.Say(func(l string) string { return In(l).TasksStatusCompleted() })
+}
 
 // TasksStatusCompleted says "Done"
 // in the language of msgs.
@@ -940,7 +1152,9 @@ func (msgs Messages) TasksStatusCompleted() string {
 
 // TasksStatusFailed says "Failed"
 // in the language the app shows.
-func TasksStatusFailed() string { return In(i18n.Locale()).TasksStatusFailed() }
+func TasksStatusFailed() string {
+	return i18n.Say(func(l string) string { return In(l).TasksStatusFailed() })
+}
 
 // TasksStatusFailed says "Failed"
 // in the language of msgs.
@@ -950,7 +1164,9 @@ func (msgs Messages) TasksStatusFailed() string {
 
 // TasksStatusQueued says "Waiting"
 // in the language the app shows.
-func TasksStatusQueued() string { return In(i18n.Locale()).TasksStatusQueued() }
+func TasksStatusQueued() string {
+	return i18n.Say(func(l string) string { return In(l).TasksStatusQueued() })
+}
 
 // TasksStatusQueued says "Waiting"
 // in the language of msgs.
@@ -960,7 +1176,9 @@ func (msgs Messages) TasksStatusQueued() string {
 
 // TasksRetry says "Retry"
 // in the language the app shows.
-func TasksRetry() string { return In(i18n.Locale()).TasksRetry() }
+func TasksRetry() string {
+	return i18n.Say(func(l string) string { return In(l).TasksRetry() })
+}
 
 // TasksRetry says "Retry"
 // in the language of msgs.
@@ -970,7 +1188,9 @@ func (msgs Messages) TasksRetry() string {
 
 // TasksQueuedHint says "Waiting for another task to finish."
 // in the language the app shows.
-func TasksQueuedHint() string { return In(i18n.Locale()).TasksQueuedHint() }
+func TasksQueuedHint() string {
+	return i18n.Say(func(l string) string { return In(l).TasksQueuedHint() })
+}
 
 // TasksQueuedHint says "Waiting for another task to finish."
 // in the language of msgs.
@@ -980,7 +1200,9 @@ func (msgs Messages) TasksQueuedHint() string {
 
 // TasksQuitTitle says "Tasks are still running"
 // in the language the app shows.
-func TasksQuitTitle() string { return In(i18n.Locale()).TasksQuitTitle() }
+func TasksQuitTitle() string {
+	return i18n.Say(func(l string) string { return In(l).TasksQuitTitle() })
+}
 
 // TasksQuitTitle says "Tasks are still running"
 // in the language of msgs.
@@ -990,7 +1212,9 @@ func (msgs Messages) TasksQuitTitle() string {
 
 // TasksQuitMessage says "{count} tasks have not finished. Quit anyway? They will be marked as cancelled."
 // in the language the app shows.
-func TasksQuitMessage(count int) string { return In(i18n.Locale()).TasksQuitMessage(count) }
+func TasksQuitMessage(count int) string {
+	return i18n.Say(func(l string) string { return In(l).TasksQuitMessage(count) })
+}
 
 // TasksQuitMessage says "{count} tasks have not finished. Quit anyway? They will be marked as cancelled."
 // in the language of msgs.
@@ -1000,7 +1224,9 @@ func (msgs Messages) TasksQuitMessage(count int) string {
 
 // TasksQuitConfirm says "Quit anyway"
 // in the language the app shows.
-func TasksQuitConfirm() string { return In(i18n.Locale()).TasksQuitConfirm() }
+func TasksQuitConfirm() string {
+	return i18n.Say(func(l string) string { return In(l).TasksQuitConfirm() })
+}
 
 // TasksQuitConfirm says "Quit anyway"
 // in the language of msgs.
@@ -1010,7 +1236,9 @@ func (msgs Messages) TasksQuitConfirm() string {
 
 // TasksInterrupted says "Interrupted before completion"
 // in the language the app shows.
-func TasksInterrupted() string { return In(i18n.Locale()).TasksInterrupted() }
+func TasksInterrupted() string {
+	return i18n.Say(func(l string) string { return In(l).TasksInterrupted() })
+}
 
 // TasksInterrupted says "Interrupted before completion"
 // in the language of msgs.
@@ -1020,7 +1248,9 @@ func (msgs Messages) TasksInterrupted() string {
 
 // TasksFlight says "Task started"
 // in the language the app shows.
-func TasksFlight() string { return In(i18n.Locale()).TasksFlight() }
+func TasksFlight() string {
+	return i18n.Say(func(l string) string { return In(l).TasksFlight() })
+}
 
 // TasksFlight says "Task started"
 // in the language of msgs.
@@ -1030,7 +1260,9 @@ func (msgs Messages) TasksFlight() string {
 
 // TableOperation says "Operation"
 // in the language the app shows.
-func TableOperation() string { return In(i18n.Locale()).TableOperation() }
+func TableOperation() string {
+	return i18n.Say(func(l string) string { return In(l).TableOperation() })
+}
 
 // TableOperation says "Operation"
 // in the language of msgs.
@@ -1040,7 +1272,9 @@ func (msgs Messages) TableOperation() string {
 
 // TableVersion says "Version"
 // in the language the app shows.
-func TableVersion() string { return In(i18n.Locale()).TableVersion() }
+func TableVersion() string {
+	return i18n.Say(func(l string) string { return In(l).TableVersion() })
+}
 
 // TableVersion says "Version"
 // in the language of msgs.
@@ -1050,7 +1284,9 @@ func (msgs Messages) TableVersion() string {
 
 // TableStatus says "Status"
 // in the language the app shows.
-func TableStatus() string { return In(i18n.Locale()).TableStatus() }
+func TableStatus() string {
+	return i18n.Say(func(l string) string { return In(l).TableStatus() })
+}
 
 // TableStatus says "Status"
 // in the language of msgs.
@@ -1060,7 +1296,9 @@ func (msgs Messages) TableStatus() string {
 
 // TasksStatusCancelled says "Cancelled"
 // in the language the app shows.
-func TasksStatusCancelled() string { return In(i18n.Locale()).TasksStatusCancelled() }
+func TasksStatusCancelled() string {
+	return i18n.Say(func(l string) string { return In(l).TasksStatusCancelled() })
+}
 
 // TasksStatusCancelled says "Cancelled"
 // in the language of msgs.
@@ -1070,7 +1308,9 @@ func (msgs Messages) TasksStatusCancelled() string {
 
 // TasksCancel says "Cancel task"
 // in the language the app shows.
-func TasksCancel() string { return In(i18n.Locale()).TasksCancel() }
+func TasksCancel() string {
+	return i18n.Say(func(l string) string { return In(l).TasksCancel() })
+}
 
 // TasksCancel says "Cancel task"
 // in the language of msgs.
@@ -1080,7 +1320,9 @@ func (msgs Messages) TasksCancel() string {
 
 // TasksCancelMissing says "This task no longer exists."
 // in the language the app shows.
-func TasksCancelMissing() string { return In(i18n.Locale()).TasksCancelMissing() }
+func TasksCancelMissing() string {
+	return i18n.Say(func(l string) string { return In(l).TasksCancelMissing() })
+}
 
 // TasksCancelMissing says "This task no longer exists."
 // in the language of msgs.
@@ -1090,7 +1332,9 @@ func (msgs Messages) TasksCancelMissing() string {
 
 // TasksCancelFinished says "This task has already finished."
 // in the language the app shows.
-func TasksCancelFinished() string { return In(i18n.Locale()).TasksCancelFinished() }
+func TasksCancelFinished() string {
+	return i18n.Say(func(l string) string { return In(l).TasksCancelFinished() })
+}
 
 // TasksCancelFinished says "This task has already finished."
 // in the language of msgs.
@@ -1100,7 +1344,9 @@ func (msgs Messages) TasksCancelFinished() string {
 
 // TasksBatchCancelled says "Some tasks were cancelled before they finished."
 // in the language the app shows.
-func TasksBatchCancelled() string { return In(i18n.Locale()).TasksBatchCancelled() }
+func TasksBatchCancelled() string {
+	return i18n.Say(func(l string) string { return In(l).TasksBatchCancelled() })
+}
 
 // TasksBatchCancelled says "Some tasks were cancelled before they finished."
 // in the language of msgs.
@@ -1110,7 +1356,9 @@ func (msgs Messages) TasksBatchCancelled() string {
 
 // TasksAllOperations says "All operations"
 // in the language the app shows.
-func TasksAllOperations() string { return In(i18n.Locale()).TasksAllOperations() }
+func TasksAllOperations() string {
+	return i18n.Say(func(l string) string { return In(l).TasksAllOperations() })
+}
 
 // TasksAllOperations says "All operations"
 // in the language of msgs.
@@ -1120,7 +1368,9 @@ func (msgs Messages) TasksAllOperations() string {
 
 // TasksSearchPlaceholder says "Search by package or manager"
 // in the language the app shows.
-func TasksSearchPlaceholder() string { return In(i18n.Locale()).TasksSearchPlaceholder() }
+func TasksSearchPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).TasksSearchPlaceholder() })
+}
 
 // TasksSearchPlaceholder says "Search by package or manager"
 // in the language of msgs.
@@ -1130,7 +1380,9 @@ func (msgs Messages) TasksSearchPlaceholder() string {
 
 // TasksNoMatch says "No tasks match these filters"
 // in the language the app shows.
-func TasksNoMatch() string { return In(i18n.Locale()).TasksNoMatch() }
+func TasksNoMatch() string {
+	return i18n.Say(func(l string) string { return In(l).TasksNoMatch() })
+}
 
 // TasksNoMatch says "No tasks match these filters"
 // in the language of msgs.
@@ -1140,7 +1392,9 @@ func (msgs Messages) TasksNoMatch() string {
 
 // TasksConsole says "Console"
 // in the language the app shows.
-func TasksConsole() string { return In(i18n.Locale()).TasksConsole() }
+func TasksConsole() string {
+	return i18n.Say(func(l string) string { return In(l).TasksConsole() })
+}
 
 // TasksConsole says "Console"
 // in the language of msgs.
@@ -1150,7 +1404,9 @@ func (msgs Messages) TasksConsole() string {
 
 // TasksOutputLoading says "Loading console output…"
 // in the language the app shows.
-func TasksOutputLoading() string { return In(i18n.Locale()).TasksOutputLoading() }
+func TasksOutputLoading() string {
+	return i18n.Say(func(l string) string { return In(l).TasksOutputLoading() })
+}
 
 // TasksOutputLoading says "Loading console output…"
 // in the language of msgs.
@@ -1160,7 +1416,9 @@ func (msgs Messages) TasksOutputLoading() string {
 
 // TasksCancelledByUser says "Cancelled by user"
 // in the language the app shows.
-func TasksCancelledByUser() string { return In(i18n.Locale()).TasksCancelledByUser() }
+func TasksCancelledByUser() string {
+	return i18n.Say(func(l string) string { return In(l).TasksCancelledByUser() })
+}
 
 // TasksCancelledByUser says "Cancelled by user"
 // in the language of msgs.
@@ -1170,7 +1428,9 @@ func (msgs Messages) TasksCancelledByUser() string {
 
 // TasksResizePanel says "Resize console"
 // in the language the app shows.
-func TasksResizePanel() string { return In(i18n.Locale()).TasksResizePanel() }
+func TasksResizePanel() string {
+	return i18n.Say(func(l string) string { return In(l).TasksResizePanel() })
+}
 
 // TasksResizePanel says "Resize console"
 // in the language of msgs.
@@ -1180,7 +1440,9 @@ func (msgs Messages) TasksResizePanel() string {
 
 // ToastCancelled says "Task cancelled"
 // in the language the app shows.
-func ToastCancelled() string { return In(i18n.Locale()).ToastCancelled() }
+func ToastCancelled() string {
+	return i18n.Say(func(l string) string { return In(l).ToastCancelled() })
+}
 
 // ToastCancelled says "Task cancelled"
 // in the language of msgs.
@@ -1190,7 +1452,9 @@ func (msgs Messages) ToastCancelled() string {
 
 // TableStarted says "Started"
 // in the language the app shows.
-func TableStarted() string { return In(i18n.Locale()).TableStarted() }
+func TableStarted() string {
+	return i18n.Say(func(l string) string { return In(l).TableStarted() })
+}
 
 // TableStarted says "Started"
 // in the language of msgs.
@@ -1200,7 +1464,9 @@ func (msgs Messages) TableStarted() string {
 
 // DurationSeconds says "{seconds}s"
 // in the language the app shows.
-func DurationSeconds(seconds int) string { return In(i18n.Locale()).DurationSeconds(seconds) }
+func DurationSeconds(seconds int) string {
+	return i18n.Say(func(l string) string { return In(l).DurationSeconds(seconds) })
+}
 
 // DurationSeconds says "{seconds}s"
 // in the language of msgs.
@@ -1211,7 +1477,7 @@ func (msgs Messages) DurationSeconds(seconds int) string {
 // DurationMinutes says "{minutes}m {seconds}s"
 // in the language the app shows.
 func DurationMinutes(minutes int, seconds int) string {
-	return In(i18n.Locale()).DurationMinutes(minutes, seconds)
+	return i18n.Say(func(l string) string { return In(l).DurationMinutes(minutes, seconds) })
 }
 
 // DurationMinutes says "{minutes}m {seconds}s"
@@ -1223,7 +1489,7 @@ func (msgs Messages) DurationMinutes(minutes int, seconds int) string {
 // DurationHours says "{hours}h {minutes}m"
 // in the language the app shows.
 func DurationHours(hours int, minutes int) string {
-	return In(i18n.Locale()).DurationHours(hours, minutes)
+	return i18n.Say(func(l string) string { return In(l).DurationHours(hours, minutes) })
 }
 
 // DurationHours says "{hours}h {minutes}m"
@@ -1234,7 +1500,9 @@ func (msgs Messages) DurationHours(hours int, minutes int) string {
 
 // SearchManagers says "Package managers"
 // in the language the app shows.
-func SearchManagers() string { return In(i18n.Locale()).SearchManagers() }
+func SearchManagers() string {
+	return i18n.Say(func(l string) string { return In(l).SearchManagers() })
+}
 
 // SearchManagers says "Package managers"
 // in the language of msgs.
@@ -1244,7 +1512,9 @@ func (msgs Messages) SearchManagers() string {
 
 // SearchManagerCount says "{count} managers"
 // in the language the app shows.
-func SearchManagerCount(count int) string { return In(i18n.Locale()).SearchManagerCount(count) }
+func SearchManagerCount(count int) string {
+	return i18n.Say(func(l string) string { return In(l).SearchManagerCount(count) })
+}
 
 // SearchManagerCount says "{count} managers"
 // in the language of msgs.
@@ -1254,7 +1524,9 @@ func (msgs Messages) SearchManagerCount(count int) string {
 
 // ManagerCount says "{count} managers"
 // in the language the app shows.
-func ManagerCount(count int) string { return In(i18n.Locale()).ManagerCount(count) }
+func ManagerCount(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ManagerCount(count) })
+}
 
 // ManagerCount says "{count} managers"
 // in the language of msgs.
@@ -1264,7 +1536,9 @@ func (msgs Messages) ManagerCount(count int) string {
 
 // TasksOperations says "Operations"
 // in the language the app shows.
-func TasksOperations() string { return In(i18n.Locale()).TasksOperations() }
+func TasksOperations() string {
+	return i18n.Say(func(l string) string { return In(l).TasksOperations() })
+}
 
 // TasksOperations says "Operations"
 // in the language of msgs.
@@ -1274,7 +1548,9 @@ func (msgs Messages) TasksOperations() string {
 
 // OperationCount says "{count} operations"
 // in the language the app shows.
-func OperationCount(count int) string { return In(i18n.Locale()).OperationCount(count) }
+func OperationCount(count int) string {
+	return i18n.Say(func(l string) string { return In(l).OperationCount(count) })
+}
 
 // OperationCount says "{count} operations"
 // in the language of msgs.
@@ -1284,7 +1560,9 @@ func (msgs Messages) OperationCount(count int) string {
 
 // ToastInstallFailed says "Could not install {name}"
 // in the language the app shows.
-func ToastInstallFailed(name string) string { return In(i18n.Locale()).ToastInstallFailed(name) }
+func ToastInstallFailed(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastInstallFailed(name) })
+}
 
 // ToastInstallFailed says "Could not install {name}"
 // in the language of msgs.
@@ -1294,7 +1572,9 @@ func (msgs Messages) ToastInstallFailed(name string) string {
 
 // ToastUpdateFailed says "Could not update {name}"
 // in the language the app shows.
-func ToastUpdateFailed(name string) string { return In(i18n.Locale()).ToastUpdateFailed(name) }
+func ToastUpdateFailed(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastUpdateFailed(name) })
+}
 
 // ToastUpdateFailed says "Could not update {name}"
 // in the language of msgs.
@@ -1304,7 +1584,9 @@ func (msgs Messages) ToastUpdateFailed(name string) string {
 
 // ToastUninstallFailed says "Could not uninstall {name}"
 // in the language the app shows.
-func ToastUninstallFailed(name string) string { return In(i18n.Locale()).ToastUninstallFailed(name) }
+func ToastUninstallFailed(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastUninstallFailed(name) })
+}
 
 // ToastUninstallFailed says "Could not uninstall {name}"
 // in the language of msgs.
@@ -1314,7 +1596,9 @@ func (msgs Messages) ToastUninstallFailed(name string) string {
 
 // ToastSeveralPackages says "{count} packages"
 // in the language the app shows.
-func ToastSeveralPackages(count string) string { return In(i18n.Locale()).ToastSeveralPackages(count) }
+func ToastSeveralPackages(count string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastSeveralPackages(count) })
+}
 
 // ToastSeveralPackages says "{count} packages"
 // in the language of msgs.
@@ -1324,7 +1608,9 @@ func (msgs Messages) ToastSeveralPackages(count string) string {
 
 // ToastShowTask says "Show task"
 // in the language the app shows.
-func ToastShowTask() string { return In(i18n.Locale()).ToastShowTask() }
+func ToastShowTask() string {
+	return i18n.Say(func(l string) string { return In(l).ToastShowTask() })
+}
 
 // ToastShowTask says "Show task"
 // in the language of msgs.
@@ -1334,7 +1620,9 @@ func (msgs Messages) ToastShowTask() string {
 
 // TasksStatuses says "Status"
 // in the language the app shows.
-func TasksStatuses() string { return In(i18n.Locale()).TasksStatuses() }
+func TasksStatuses() string {
+	return i18n.Say(func(l string) string { return In(l).TasksStatuses() })
+}
 
 // TasksStatuses says "Status"
 // in the language of msgs.
@@ -1344,7 +1632,9 @@ func (msgs Messages) TasksStatuses() string {
 
 // TasksAllStatuses says "All statuses"
 // in the language the app shows.
-func TasksAllStatuses() string { return In(i18n.Locale()).TasksAllStatuses() }
+func TasksAllStatuses() string {
+	return i18n.Say(func(l string) string { return In(l).TasksAllStatuses() })
+}
 
 // TasksAllStatuses says "All statuses"
 // in the language of msgs.
@@ -1354,7 +1644,9 @@ func (msgs Messages) TasksAllStatuses() string {
 
 // StatusCount says "{count} statuses"
 // in the language the app shows.
-func StatusCount(count string) string { return In(i18n.Locale()).StatusCount(count) }
+func StatusCount(count string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusCount(count) })
+}
 
 // StatusCount says "{count} statuses"
 // in the language of msgs.
@@ -1364,7 +1656,9 @@ func (msgs Messages) StatusCount(count string) string {
 
 // SearchTruncated says "Showing the first {count} matches"
 // in the language the app shows.
-func SearchTruncated(count string) string { return In(i18n.Locale()).SearchTruncated(count) }
+func SearchTruncated(count string) string {
+	return i18n.Say(func(l string) string { return In(l).SearchTruncated(count) })
+}
 
 // SearchTruncated says "Showing the first {count} matches"
 // in the language of msgs.
@@ -1374,7 +1668,9 @@ func (msgs Messages) SearchTruncated(count string) string {
 
 // SearchInstalled says "Installed"
 // in the language the app shows.
-func SearchInstalled() string { return In(i18n.Locale()).SearchInstalled() }
+func SearchInstalled() string {
+	return i18n.Say(func(l string) string { return In(l).SearchInstalled() })
+}
 
 // SearchInstalled says "Installed"
 // in the language of msgs.
@@ -1384,7 +1680,9 @@ func (msgs Messages) SearchInstalled() string {
 
 // CommonCopyCommand says "Copy command"
 // in the language the app shows.
-func CommonCopyCommand() string { return In(i18n.Locale()).CommonCopyCommand() }
+func CommonCopyCommand() string {
+	return i18n.Say(func(l string) string { return In(l).CommonCopyCommand() })
+}
 
 // CommonCopyCommand says "Copy command"
 // in the language of msgs.
@@ -1394,7 +1692,9 @@ func (msgs Messages) CommonCopyCommand() string {
 
 // CommonCopyOutput says "Copy output"
 // in the language the app shows.
-func CommonCopyOutput() string { return In(i18n.Locale()).CommonCopyOutput() }
+func CommonCopyOutput() string {
+	return i18n.Say(func(l string) string { return In(l).CommonCopyOutput() })
+}
 
 // CommonCopyOutput says "Copy output"
 // in the language of msgs.
@@ -1404,7 +1704,9 @@ func (msgs Messages) CommonCopyOutput() string {
 
 // ToastCommandCopied says "Command copied"
 // in the language the app shows.
-func ToastCommandCopied() string { return In(i18n.Locale()).ToastCommandCopied() }
+func ToastCommandCopied() string {
+	return i18n.Say(func(l string) string { return In(l).ToastCommandCopied() })
+}
 
 // ToastCommandCopied says "Command copied"
 // in the language of msgs.
@@ -1414,7 +1716,9 @@ func (msgs Messages) ToastCommandCopied() string {
 
 // ToastOutputCopied says "Output copied"
 // in the language the app shows.
-func ToastOutputCopied() string { return In(i18n.Locale()).ToastOutputCopied() }
+func ToastOutputCopied() string {
+	return i18n.Say(func(l string) string { return In(l).ToastOutputCopied() })
+}
 
 // ToastOutputCopied says "Output copied"
 // in the language of msgs.
@@ -1424,7 +1728,9 @@ func (msgs Messages) ToastOutputCopied() string {
 
 // SearchUpdateAvailable says "Update available"
 // in the language the app shows.
-func SearchUpdateAvailable() string { return In(i18n.Locale()).SearchUpdateAvailable() }
+func SearchUpdateAvailable() string {
+	return i18n.Say(func(l string) string { return In(l).SearchUpdateAvailable() })
+}
 
 // SearchUpdateAvailable says "Update available"
 // in the language of msgs.
@@ -1432,29 +1738,11 @@ func (msgs Messages) SearchUpdateAvailable() string {
 	return Catalog.Format(msgs.locale, "searchUpdateAvailable", nil)
 }
 
-// SettingsHoldToConfirm says "Hold to confirm"
-// in the language the app shows.
-func SettingsHoldToConfirm() string { return In(i18n.Locale()).SettingsHoldToConfirm() }
-
-// SettingsHoldToConfirm says "Hold to confirm"
-// in the language of msgs.
-func (msgs Messages) SettingsHoldToConfirm() string {
-	return Catalog.Format(msgs.locale, "settingsHoldToConfirm", nil)
-}
-
-// SettingsHoldToConfirmDesc says "Confirm quitting with running tasks, and uninstalling, by holding the button instead of clicking it"
-// in the language the app shows.
-func SettingsHoldToConfirmDesc() string { return In(i18n.Locale()).SettingsHoldToConfirmDesc() }
-
-// SettingsHoldToConfirmDesc says "Confirm quitting with running tasks, and uninstalling, by holding the button instead of clicking it"
-// in the language of msgs.
-func (msgs Messages) SettingsHoldToConfirmDesc() string {
-	return Catalog.Format(msgs.locale, "settingsHoldToConfirmDesc", nil)
-}
-
 // TasksQuitCancel says "Keep running"
 // in the language the app shows.
-func TasksQuitCancel() string { return In(i18n.Locale()).TasksQuitCancel() }
+func TasksQuitCancel() string {
+	return i18n.Say(func(l string) string { return In(l).TasksQuitCancel() })
+}
 
 // TasksQuitCancel says "Keep running"
 // in the language of msgs.
@@ -1464,7 +1752,9 @@ func (msgs Messages) TasksQuitCancel() string {
 
 // CommonClickConfirm says "Confirm"
 // in the language the app shows.
-func CommonClickConfirm() string { return In(i18n.Locale()).CommonClickConfirm() }
+func CommonClickConfirm() string {
+	return i18n.Say(func(l string) string { return In(l).CommonClickConfirm() })
+}
 
 // CommonClickConfirm says "Confirm"
 // in the language of msgs.
@@ -1474,7 +1764,9 @@ func (msgs Messages) CommonClickConfirm() string {
 
 // TasksConsoleShow says "Show console"
 // in the language the app shows.
-func TasksConsoleShow() string { return In(i18n.Locale()).TasksConsoleShow() }
+func TasksConsoleShow() string {
+	return i18n.Say(func(l string) string { return In(l).TasksConsoleShow() })
+}
 
 // TasksConsoleShow says "Show console"
 // in the language of msgs.
@@ -1484,7 +1776,9 @@ func (msgs Messages) TasksConsoleShow() string {
 
 // TasksConsoleHide says "Hide console"
 // in the language the app shows.
-func TasksConsoleHide() string { return In(i18n.Locale()).TasksConsoleHide() }
+func TasksConsoleHide() string {
+	return i18n.Say(func(l string) string { return In(l).TasksConsoleHide() })
+}
 
 // TasksConsoleHide says "Hide console"
 // in the language of msgs.
@@ -1494,7 +1788,9 @@ func (msgs Messages) TasksConsoleHide() string {
 
 // SettingsAppearance says "Appearance"
 // in the language the app shows.
-func SettingsAppearance() string { return In(i18n.Locale()).SettingsAppearance() }
+func SettingsAppearance() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsAppearance() })
+}
 
 // SettingsAppearance says "Appearance"
 // in the language of msgs.
@@ -1502,29 +1798,35 @@ func (msgs Messages) SettingsAppearance() string {
 	return Catalog.Format(msgs.locale, "settingsAppearance", nil)
 }
 
-// SettingsAccent says "Accent color"
+// SettingsBackground says "Background"
 // in the language the app shows.
-func SettingsAccent() string { return In(i18n.Locale()).SettingsAccent() }
-
-// SettingsAccent says "Accent color"
-// in the language of msgs.
-func (msgs Messages) SettingsAccent() string {
-	return Catalog.Format(msgs.locale, "settingsAccent", nil)
+func SettingsBackground() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsBackground() })
 }
 
-// SettingsAccentDesc says "The color selections, focus and active controls are drawn in"
-// in the language the app shows.
-func SettingsAccentDesc() string { return In(i18n.Locale()).SettingsAccentDesc() }
-
-// SettingsAccentDesc says "The color selections, focus and active controls are drawn in"
+// SettingsBackground says "Background"
 // in the language of msgs.
-func (msgs Messages) SettingsAccentDesc() string {
-	return Catalog.Format(msgs.locale, "settingsAccentDesc", nil)
+func (msgs Messages) SettingsBackground() string {
+	return Catalog.Format(msgs.locale, "settingsBackground", nil)
+}
+
+// SettingsBackgroundDesc says "The gradient drawn behind the window; the colors of selections, focus and active controls follow it"
+// in the language the app shows.
+func SettingsBackgroundDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsBackgroundDesc() })
+}
+
+// SettingsBackgroundDesc says "The gradient drawn behind the window; the colors of selections, focus and active controls follow it"
+// in the language of msgs.
+func (msgs Messages) SettingsBackgroundDesc() string {
+	return Catalog.Format(msgs.locale, "settingsBackgroundDesc", nil)
 }
 
 // AppearanceSystem says "Match system"
 // in the language the app shows.
-func AppearanceSystem() string { return In(i18n.Locale()).AppearanceSystem() }
+func AppearanceSystem() string {
+	return i18n.Say(func(l string) string { return In(l).AppearanceSystem() })
+}
 
 // AppearanceSystem says "Match system"
 // in the language of msgs.
@@ -1534,7 +1836,9 @@ func (msgs Messages) AppearanceSystem() string {
 
 // AppearanceLight says "Light"
 // in the language the app shows.
-func AppearanceLight() string { return In(i18n.Locale()).AppearanceLight() }
+func AppearanceLight() string {
+	return i18n.Say(func(l string) string { return In(l).AppearanceLight() })
+}
 
 // AppearanceLight says "Light"
 // in the language of msgs.
@@ -1544,7 +1848,9 @@ func (msgs Messages) AppearanceLight() string {
 
 // AppearanceDark says "Dark"
 // in the language the app shows.
-func AppearanceDark() string { return In(i18n.Locale()).AppearanceDark() }
+func AppearanceDark() string {
+	return i18n.Say(func(l string) string { return In(l).AppearanceDark() })
+}
 
 // AppearanceDark says "Dark"
 // in the language of msgs.
@@ -1552,69 +1858,71 @@ func (msgs Messages) AppearanceDark() string {
 	return Catalog.Format(msgs.locale, "appearanceDark", nil)
 }
 
-// AccentDefault says "Default"
+// BackgroundAmber says "Amber"
 // in the language the app shows.
-func AccentDefault() string { return In(i18n.Locale()).AccentDefault() }
-
-// AccentDefault says "Default"
-// in the language of msgs.
-func (msgs Messages) AccentDefault() string {
-	return Catalog.Format(msgs.locale, "accentDefault", nil)
+func BackgroundAmber() string {
+	return i18n.Say(func(l string) string { return In(l).BackgroundAmber() })
 }
 
-// AccentBlue says "Blue"
-// in the language the app shows.
-func AccentBlue() string { return In(i18n.Locale()).AccentBlue() }
-
-// AccentBlue says "Blue"
+// BackgroundAmber says "Amber"
 // in the language of msgs.
-func (msgs Messages) AccentBlue() string {
-	return Catalog.Format(msgs.locale, "accentBlue", nil)
+func (msgs Messages) BackgroundAmber() string {
+	return Catalog.Format(msgs.locale, "backgroundAmber", nil)
 }
 
-// AccentPurple says "Purple"
+// BackgroundMist says "Mist"
 // in the language the app shows.
-func AccentPurple() string { return In(i18n.Locale()).AccentPurple() }
-
-// AccentPurple says "Purple"
-// in the language of msgs.
-func (msgs Messages) AccentPurple() string {
-	return Catalog.Format(msgs.locale, "accentPurple", nil)
+func BackgroundMist() string {
+	return i18n.Say(func(l string) string { return In(l).BackgroundMist() })
 }
 
-// AccentPink says "Pink"
-// in the language the app shows.
-func AccentPink() string { return In(i18n.Locale()).AccentPink() }
-
-// AccentPink says "Pink"
+// BackgroundMist says "Mist"
 // in the language of msgs.
-func (msgs Messages) AccentPink() string {
-	return Catalog.Format(msgs.locale, "accentPink", nil)
+func (msgs Messages) BackgroundMist() string {
+	return Catalog.Format(msgs.locale, "backgroundMist", nil)
 }
 
-// AccentGreen says "Green"
+// BackgroundSand says "Sand"
 // in the language the app shows.
-func AccentGreen() string { return In(i18n.Locale()).AccentGreen() }
-
-// AccentGreen says "Green"
-// in the language of msgs.
-func (msgs Messages) AccentGreen() string {
-	return Catalog.Format(msgs.locale, "accentGreen", nil)
+func BackgroundSand() string {
+	return i18n.Say(func(l string) string { return In(l).BackgroundSand() })
 }
 
-// AccentGraphite says "Graphite"
-// in the language the app shows.
-func AccentGraphite() string { return In(i18n.Locale()).AccentGraphite() }
-
-// AccentGraphite says "Graphite"
+// BackgroundSand says "Sand"
 // in the language of msgs.
-func (msgs Messages) AccentGraphite() string {
-	return Catalog.Format(msgs.locale, "accentGraphite", nil)
+func (msgs Messages) BackgroundSand() string {
+	return Catalog.Format(msgs.locale, "backgroundSand", nil)
+}
+
+// BackgroundSlate says "Slate"
+// in the language the app shows.
+func BackgroundSlate() string {
+	return i18n.Say(func(l string) string { return In(l).BackgroundSlate() })
+}
+
+// BackgroundSlate says "Slate"
+// in the language of msgs.
+func (msgs Messages) BackgroundSlate() string {
+	return Catalog.Format(msgs.locale, "backgroundSlate", nil)
+}
+
+// BackgroundPaper says "Paper"
+// in the language the app shows.
+func BackgroundPaper() string {
+	return i18n.Say(func(l string) string { return In(l).BackgroundPaper() })
+}
+
+// BackgroundPaper says "Paper"
+// in the language of msgs.
+func (msgs Messages) BackgroundPaper() string {
+	return Catalog.Format(msgs.locale, "backgroundPaper", nil)
 }
 
 // SettingsNotifications says "Notifications"
 // in the language the app shows.
-func SettingsNotifications() string { return In(i18n.Locale()).SettingsNotifications() }
+func SettingsNotifications() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNotifications() })
+}
 
 // SettingsNotifications says "Notifications"
 // in the language of msgs.
@@ -1624,7 +1932,9 @@ func (msgs Messages) SettingsNotifications() string {
 
 // SettingsNotifyMaster says "System notifications"
 // in the language the app shows.
-func SettingsNotifyMaster() string { return In(i18n.Locale()).SettingsNotifyMaster() }
+func SettingsNotifyMaster() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNotifyMaster() })
+}
 
 // SettingsNotifyMaster says "System notifications"
 // in the language of msgs.
@@ -1634,7 +1944,9 @@ func (msgs Messages) SettingsNotifyMaster() string {
 
 // SettingsNotifyMasterToggle says "Toggle system notifications"
 // in the language the app shows.
-func SettingsNotifyMasterToggle() string { return In(i18n.Locale()).SettingsNotifyMasterToggle() }
+func SettingsNotifyMasterToggle() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNotifyMasterToggle() })
+}
 
 // SettingsNotifyMasterToggle says "Toggle system notifications"
 // in the language of msgs.
@@ -1645,7 +1957,7 @@ func (msgs Messages) SettingsNotifyMasterToggle() string {
 // SettingsNotifyOutcome says "{operation}: {outcome}"
 // in the language the app shows.
 func SettingsNotifyOutcome(operation string, outcome string) string {
-	return In(i18n.Locale()).SettingsNotifyOutcome(operation, outcome)
+	return i18n.Say(func(l string) string { return In(l).SettingsNotifyOutcome(operation, outcome) })
 }
 
 // SettingsNotifyOutcome says "{operation}: {outcome}"
@@ -1656,7 +1968,9 @@ func (msgs Messages) SettingsNotifyOutcome(operation string, outcome string) str
 
 // SettingsNotifyOperations says "Finished operations"
 // in the language the app shows.
-func SettingsNotifyOperations() string { return In(i18n.Locale()).SettingsNotifyOperations() }
+func SettingsNotifyOperations() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNotifyOperations() })
+}
 
 // SettingsNotifyOperations says "Finished operations"
 // in the language of msgs.
@@ -1666,7 +1980,9 @@ func (msgs Messages) SettingsNotifyOperations() string {
 
 // SettingsNotifySuccess says "Success"
 // in the language the app shows.
-func SettingsNotifySuccess() string { return In(i18n.Locale()).SettingsNotifySuccess() }
+func SettingsNotifySuccess() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNotifySuccess() })
+}
 
 // SettingsNotifySuccess says "Success"
 // in the language of msgs.
@@ -1676,7 +1992,9 @@ func (msgs Messages) SettingsNotifySuccess() string {
 
 // SettingsNotifyFailure says "Failure"
 // in the language the app shows.
-func SettingsNotifyFailure() string { return In(i18n.Locale()).SettingsNotifyFailure() }
+func SettingsNotifyFailure() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNotifyFailure() })
+}
 
 // SettingsNotifyFailure says "Failure"
 // in the language of msgs.
@@ -1686,7 +2004,9 @@ func (msgs Messages) SettingsNotifyFailure() string {
 
 // SettingsNotifyUpdates says "Available updates"
 // in the language the app shows.
-func SettingsNotifyUpdates() string { return In(i18n.Locale()).SettingsNotifyUpdates() }
+func SettingsNotifyUpdates() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNotifyUpdates() })
+}
 
 // SettingsNotifyUpdates says "Available updates"
 // in the language of msgs.
@@ -1696,7 +2016,9 @@ func (msgs Messages) SettingsNotifyUpdates() string {
 
 // SettingsNotifyUpdatesOn says "Tell me when updates are waiting"
 // in the language the app shows.
-func SettingsNotifyUpdatesOn() string { return In(i18n.Locale()).SettingsNotifyUpdatesOn() }
+func SettingsNotifyUpdatesOn() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNotifyUpdatesOn() })
+}
 
 // SettingsNotifyUpdatesOn says "Tell me when updates are waiting"
 // in the language of msgs.
@@ -1706,7 +2028,9 @@ func (msgs Messages) SettingsNotifyUpdatesOn() string {
 
 // SettingsNotifyUpdatesDesc says "A scan that finds packages with a newer version says so once"
 // in the language the app shows.
-func SettingsNotifyUpdatesDesc() string { return In(i18n.Locale()).SettingsNotifyUpdatesDesc() }
+func SettingsNotifyUpdatesDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNotifyUpdatesDesc() })
+}
 
 // SettingsNotifyUpdatesDesc says "A scan that finds packages with a newer version says so once"
 // in the language of msgs.
@@ -1716,7 +2040,9 @@ func (msgs Messages) SettingsNotifyUpdatesDesc() string {
 
 // SettingsNotifyUpdatesToggle says "Toggle update notifications"
 // in the language the app shows.
-func SettingsNotifyUpdatesToggle() string { return In(i18n.Locale()).SettingsNotifyUpdatesToggle() }
+func SettingsNotifyUpdatesToggle() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNotifyUpdatesToggle() })
+}
 
 // SettingsNotifyUpdatesToggle says "Toggle update notifications"
 // in the language of msgs.
@@ -1727,7 +2053,7 @@ func (msgs Messages) SettingsNotifyUpdatesToggle() string {
 // NotificationUpdatesTitle says "{count, plural, one {# update is waiting} other {# updates are waiting}}"
 // in the language the app shows.
 func NotificationUpdatesTitle(count int) string {
-	return In(i18n.Locale()).NotificationUpdatesTitle(count)
+	return i18n.Say(func(l string) string { return In(l).NotificationUpdatesTitle(count) })
 }
 
 // NotificationUpdatesTitle says "{count, plural, one {# update is waiting} other {# updates are waiting}}"
@@ -1738,7 +2064,9 @@ func (msgs Messages) NotificationUpdatesTitle(count int) string {
 
 // NotificationUpdatesBody says "Open UniPac to update them"
 // in the language the app shows.
-func NotificationUpdatesBody() string { return In(i18n.Locale()).NotificationUpdatesBody() }
+func NotificationUpdatesBody() string {
+	return i18n.Say(func(l string) string { return In(l).NotificationUpdatesBody() })
+}
 
 // NotificationUpdatesBody says "Open UniPac to update them"
 // in the language of msgs.
@@ -1748,7 +2076,9 @@ func (msgs Messages) NotificationUpdatesBody() string {
 
 // NotificationPermissionTitle says "Notifications are on"
 // in the language the app shows.
-func NotificationPermissionTitle() string { return In(i18n.Locale()).NotificationPermissionTitle() }
+func NotificationPermissionTitle() string {
+	return i18n.Say(func(l string) string { return In(l).NotificationPermissionTitle() })
+}
 
 // NotificationPermissionTitle says "Notifications are on"
 // in the language of msgs.
@@ -1758,7 +2088,9 @@ func (msgs Messages) NotificationPermissionTitle() string {
 
 // NotificationPermissionBody says "UniPac will use these quietly. Nothing needs answering."
 // in the language the app shows.
-func NotificationPermissionBody() string { return In(i18n.Locale()).NotificationPermissionBody() }
+func NotificationPermissionBody() string {
+	return i18n.Say(func(l string) string { return In(l).NotificationPermissionBody() })
+}
 
 // NotificationPermissionBody says "UniPac will use these quietly. Nothing needs answering."
 // in the language of msgs.
@@ -1768,7 +2100,9 @@ func (msgs Messages) NotificationPermissionBody() string {
 
 // SettingsTasks says "Tasks"
 // in the language the app shows.
-func SettingsTasks() string { return In(i18n.Locale()).SettingsTasks() }
+func SettingsTasks() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsTasks() })
+}
 
 // SettingsTasks says "Tasks"
 // in the language of msgs.
@@ -1778,7 +2112,9 @@ func (msgs Messages) SettingsTasks() string {
 
 // SettingsTasksDesc says "UniPac keeps the last 500 tasks and their console output. Clearing removes the ones that finished; a task still runni…"
 // in the language the app shows.
-func SettingsTasksDesc() string { return In(i18n.Locale()).SettingsTasksDesc() }
+func SettingsTasksDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsTasksDesc() })
+}
 
 // SettingsTasksDesc says "UniPac keeps the last 500 tasks and their console output. Clearing removes the ones that finished; a task still runni…"
 // in the language of msgs.
@@ -1788,7 +2124,9 @@ func (msgs Messages) SettingsTasksDesc() string {
 
 // SettingsHistory says "Task history"
 // in the language the app shows.
-func SettingsHistory() string { return In(i18n.Locale()).SettingsHistory() }
+func SettingsHistory() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsHistory() })
+}
 
 // SettingsHistory says "Task history"
 // in the language of msgs.
@@ -1798,7 +2136,9 @@ func (msgs Messages) SettingsHistory() string {
 
 // SettingsClearHistory says "Clear task history"
 // in the language the app shows.
-func SettingsClearHistory() string { return In(i18n.Locale()).SettingsClearHistory() }
+func SettingsClearHistory() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsClearHistory() })
+}
 
 // SettingsClearHistory says "Clear task history"
 // in the language of msgs.
@@ -1808,7 +2148,9 @@ func (msgs Messages) SettingsClearHistory() string {
 
 // ToastHistoryCleared says "Task history cleared"
 // in the language the app shows.
-func ToastHistoryCleared() string { return In(i18n.Locale()).ToastHistoryCleared() }
+func ToastHistoryCleared() string {
+	return i18n.Say(func(l string) string { return In(l).ToastHistoryCleared() })
+}
 
 // ToastHistoryCleared says "Task history cleared"
 // in the language of msgs.
@@ -1818,7 +2160,9 @@ func (msgs Messages) ToastHistoryCleared() string {
 
 // SettingsAbout says "About"
 // in the language the app shows.
-func SettingsAbout() string { return In(i18n.Locale()).SettingsAbout() }
+func SettingsAbout() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsAbout() })
+}
 
 // SettingsAbout says "About"
 // in the language of msgs.
@@ -1828,7 +2172,9 @@ func (msgs Messages) SettingsAbout() string {
 
 // AboutVersion says "Version"
 // in the language the app shows.
-func AboutVersion() string { return In(i18n.Locale()).AboutVersion() }
+func AboutVersion() string {
+	return i18n.Say(func(l string) string { return In(l).AboutVersion() })
+}
 
 // AboutVersion says "Version"
 // in the language of msgs.
@@ -1838,7 +2184,9 @@ func (msgs Messages) AboutVersion() string {
 
 // AboutGo says "Go"
 // in the language the app shows.
-func AboutGo() string { return In(i18n.Locale()).AboutGo() }
+func AboutGo() string {
+	return i18n.Say(func(l string) string { return In(l).AboutGo() })
+}
 
 // AboutGo says "Go"
 // in the language of msgs.
@@ -1848,7 +2196,9 @@ func (msgs Messages) AboutGo() string {
 
 // AboutDataDir says "Data folder"
 // in the language the app shows.
-func AboutDataDir() string { return In(i18n.Locale()).AboutDataDir() }
+func AboutDataDir() string {
+	return i18n.Say(func(l string) string { return In(l).AboutDataDir() })
+}
 
 // AboutDataDir says "Data folder"
 // in the language of msgs.
@@ -1858,7 +2208,9 @@ func (msgs Messages) AboutDataDir() string {
 
 // AboutOpen says "Open {folder}"
 // in the language the app shows.
-func AboutOpen(folder string) string { return In(i18n.Locale()).AboutOpen(folder) }
+func AboutOpen(folder string) string {
+	return i18n.Say(func(l string) string { return In(l).AboutOpen(folder) })
+}
 
 // AboutOpen says "Open {folder}"
 // in the language of msgs.
@@ -1868,7 +2220,9 @@ func (msgs Messages) AboutOpen(folder string) string {
 
 // AboutOpenAction says "Open"
 // in the language the app shows.
-func AboutOpenAction() string { return In(i18n.Locale()).AboutOpenAction() }
+func AboutOpenAction() string {
+	return i18n.Say(func(l string) string { return In(l).AboutOpenAction() })
+}
 
 // AboutOpenAction says "Open"
 // in the language of msgs.
@@ -1878,7 +2232,9 @@ func (msgs Messages) AboutOpenAction() string {
 
 // AboutCopy says "Copy diagnostics"
 // in the language the app shows.
-func AboutCopy() string { return In(i18n.Locale()).AboutCopy() }
+func AboutCopy() string {
+	return i18n.Say(func(l string) string { return In(l).AboutCopy() })
+}
 
 // AboutCopy says "Copy diagnostics"
 // in the language of msgs.
@@ -1888,7 +2244,9 @@ func (msgs Messages) AboutCopy() string {
 
 // AboutCheckUpdates says "Check for updates"
 // in the language the app shows.
-func AboutCheckUpdates() string { return In(i18n.Locale()).AboutCheckUpdates() }
+func AboutCheckUpdates() string {
+	return i18n.Say(func(l string) string { return In(l).AboutCheckUpdates() })
+}
 
 // AboutCheckUpdates says "Check for updates"
 // in the language of msgs.
@@ -1898,7 +2256,9 @@ func (msgs Messages) AboutCheckUpdates() string {
 
 // AboutCheckNow says "Check now"
 // in the language the app shows.
-func AboutCheckNow() string { return In(i18n.Locale()).AboutCheckNow() }
+func AboutCheckNow() string {
+	return i18n.Say(func(l string) string { return In(l).AboutCheckNow() })
+}
 
 // AboutCheckNow says "Check now"
 // in the language of msgs.
@@ -1908,7 +2268,9 @@ func (msgs Messages) AboutCheckNow() string {
 
 // AboutUpdatesUnavailable says "This copy cannot update itself: install UniPac in Applications to receive updates."
 // in the language the app shows.
-func AboutUpdatesUnavailable() string { return In(i18n.Locale()).AboutUpdatesUnavailable() }
+func AboutUpdatesUnavailable() string {
+	return i18n.Say(func(l string) string { return In(l).AboutUpdatesUnavailable() })
+}
 
 // AboutUpdatesUnavailable says "This copy cannot update itself: install UniPac in Applications to receive updates."
 // in the language of msgs.
@@ -1918,7 +2280,9 @@ func (msgs Messages) AboutUpdatesUnavailable() string {
 
 // AboutAutoCheck says "Check automatically"
 // in the language the app shows.
-func AboutAutoCheck() string { return In(i18n.Locale()).AboutAutoCheck() }
+func AboutAutoCheck() string {
+	return i18n.Say(func(l string) string { return In(l).AboutAutoCheck() })
+}
 
 // AboutAutoCheck says "Check automatically"
 // in the language of msgs.
@@ -1928,7 +2292,9 @@ func (msgs Messages) AboutAutoCheck() string {
 
 // AboutAutoCheckDesc says "Ask the release feed for a newer version after launch, then once a day"
 // in the language the app shows.
-func AboutAutoCheckDesc() string { return In(i18n.Locale()).AboutAutoCheckDesc() }
+func AboutAutoCheckDesc() string {
+	return i18n.Say(func(l string) string { return In(l).AboutAutoCheckDesc() })
+}
 
 // AboutAutoCheckDesc says "Ask the release feed for a newer version after launch, then once a day"
 // in the language of msgs.
@@ -1938,7 +2304,9 @@ func (msgs Messages) AboutAutoCheckDesc() string {
 
 // AboutAutoCheckToggle says "Toggle automatic update checks"
 // in the language the app shows.
-func AboutAutoCheckToggle() string { return In(i18n.Locale()).AboutAutoCheckToggle() }
+func AboutAutoCheckToggle() string {
+	return i18n.Say(func(l string) string { return In(l).AboutAutoCheckToggle() })
+}
 
 // AboutAutoCheckToggle says "Toggle automatic update checks"
 // in the language of msgs.
@@ -1948,7 +2316,9 @@ func (msgs Messages) AboutAutoCheckToggle() string {
 
 // AboutAutoDownload says "Install automatically"
 // in the language the app shows.
-func AboutAutoDownload() string { return In(i18n.Locale()).AboutAutoDownload() }
+func AboutAutoDownload() string {
+	return i18n.Say(func(l string) string { return In(l).AboutAutoDownload() })
+}
 
 // AboutAutoDownload says "Install automatically"
 // in the language of msgs.
@@ -1958,7 +2328,9 @@ func (msgs Messages) AboutAutoDownload() string {
 
 // AboutAutoDownloadDesc says "Install a version found in the background without asking; it runs at the next launch"
 // in the language the app shows.
-func AboutAutoDownloadDesc() string { return In(i18n.Locale()).AboutAutoDownloadDesc() }
+func AboutAutoDownloadDesc() string {
+	return i18n.Say(func(l string) string { return In(l).AboutAutoDownloadDesc() })
+}
 
 // AboutAutoDownloadDesc says "Install a version found in the background without asking; it runs at the next launch"
 // in the language of msgs.
@@ -1968,7 +2340,9 @@ func (msgs Messages) AboutAutoDownloadDesc() string {
 
 // AboutAutoDownloadToggle says "Toggle automatic update installs"
 // in the language the app shows.
-func AboutAutoDownloadToggle() string { return In(i18n.Locale()).AboutAutoDownloadToggle() }
+func AboutAutoDownloadToggle() string {
+	return i18n.Say(func(l string) string { return In(l).AboutAutoDownloadToggle() })
+}
 
 // AboutAutoDownloadToggle says "Toggle automatic update installs"
 // in the language of msgs.
@@ -1978,7 +2352,9 @@ func (msgs Messages) AboutAutoDownloadToggle() string {
 
 // ToastDiagnosticsCopied says "Diagnostics copied"
 // in the language the app shows.
-func ToastDiagnosticsCopied() string { return In(i18n.Locale()).ToastDiagnosticsCopied() }
+func ToastDiagnosticsCopied() string {
+	return i18n.Say(func(l string) string { return In(l).ToastDiagnosticsCopied() })
+}
 
 // ToastDiagnosticsCopied says "Diagnostics copied"
 // in the language of msgs.
@@ -1988,7 +2364,9 @@ func (msgs Messages) ToastDiagnosticsCopied() string {
 
 // SettingsPackageCount says "{count, plural, =0 {no packages} one {# package} other {# packages}}"
 // in the language the app shows.
-func SettingsPackageCount(count int) string { return In(i18n.Locale()).SettingsPackageCount(count) }
+func SettingsPackageCount(count int) string {
+	return i18n.Say(func(l string) string { return In(l).SettingsPackageCount(count) })
+}
 
 // SettingsPackageCount says "{count, plural, =0 {no packages} one {# package} other {# packages}}"
 // in the language of msgs.
@@ -1998,7 +2376,9 @@ func (msgs Messages) SettingsPackageCount(count int) string {
 
 // SettingsUnsupported says "Not supported: {list}"
 // in the language the app shows.
-func SettingsUnsupported(list string) string { return In(i18n.Locale()).SettingsUnsupported(list) }
+func SettingsUnsupported(list string) string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUnsupported(list) })
+}
 
 // SettingsUnsupported says "Not supported: {list}"
 // in the language of msgs.
@@ -2008,7 +2388,9 @@ func (msgs Messages) SettingsUnsupported(list string) string {
 
 // CommonListSeparator says ", "
 // in the language the app shows.
-func CommonListSeparator() string { return In(i18n.Locale()).CommonListSeparator() }
+func CommonListSeparator() string {
+	return i18n.Say(func(l string) string { return In(l).CommonListSeparator() })
+}
 
 // CommonListSeparator says ", "
 // in the language of msgs.
@@ -2018,7 +2400,9 @@ func (msgs Messages) CommonListSeparator() string {
 
 // CapabilityInstalled says "package list"
 // in the language the app shows.
-func CapabilityInstalled() string { return In(i18n.Locale()).CapabilityInstalled() }
+func CapabilityInstalled() string {
+	return i18n.Say(func(l string) string { return In(l).CapabilityInstalled() })
+}
 
 // CapabilityInstalled says "package list"
 // in the language of msgs.
@@ -2028,7 +2412,9 @@ func (msgs Messages) CapabilityInstalled() string {
 
 // CapabilityOutdated says "outdated list"
 // in the language the app shows.
-func CapabilityOutdated() string { return In(i18n.Locale()).CapabilityOutdated() }
+func CapabilityOutdated() string {
+	return i18n.Say(func(l string) string { return In(l).CapabilityOutdated() })
+}
 
 // CapabilityOutdated says "outdated list"
 // in the language of msgs.
@@ -2038,7 +2424,9 @@ func (msgs Messages) CapabilityOutdated() string {
 
 // CapabilityPackageInfo says "package info"
 // in the language the app shows.
-func CapabilityPackageInfo() string { return In(i18n.Locale()).CapabilityPackageInfo() }
+func CapabilityPackageInfo() string {
+	return i18n.Say(func(l string) string { return In(l).CapabilityPackageInfo() })
+}
 
 // CapabilityPackageInfo says "package info"
 // in the language of msgs.
@@ -2048,7 +2436,9 @@ func (msgs Messages) CapabilityPackageInfo() string {
 
 // CapabilitySearch says "search"
 // in the language the app shows.
-func CapabilitySearch() string { return In(i18n.Locale()).CapabilitySearch() }
+func CapabilitySearch() string {
+	return i18n.Say(func(l string) string { return In(l).CapabilitySearch() })
+}
 
 // CapabilitySearch says "search"
 // in the language of msgs.
@@ -2058,7 +2448,9 @@ func (msgs Messages) CapabilitySearch() string {
 
 // CapabilityInstall says "install"
 // in the language the app shows.
-func CapabilityInstall() string { return In(i18n.Locale()).CapabilityInstall() }
+func CapabilityInstall() string {
+	return i18n.Say(func(l string) string { return In(l).CapabilityInstall() })
+}
 
 // CapabilityInstall says "install"
 // in the language of msgs.
@@ -2068,7 +2460,9 @@ func (msgs Messages) CapabilityInstall() string {
 
 // CapabilityUninstall says "uninstall"
 // in the language the app shows.
-func CapabilityUninstall() string { return In(i18n.Locale()).CapabilityUninstall() }
+func CapabilityUninstall() string {
+	return i18n.Say(func(l string) string { return In(l).CapabilityUninstall() })
+}
 
 // CapabilityUninstall says "uninstall"
 // in the language of msgs.
@@ -2078,7 +2472,9 @@ func (msgs Messages) CapabilityUninstall() string {
 
 // CapabilityUpdate says "update"
 // in the language the app shows.
-func CapabilityUpdate() string { return In(i18n.Locale()).CapabilityUpdate() }
+func CapabilityUpdate() string {
+	return i18n.Say(func(l string) string { return In(l).CapabilityUpdate() })
+}
 
 // CapabilityUpdate says "update"
 // in the language of msgs.
@@ -2088,7 +2484,9 @@ func (msgs Messages) CapabilityUpdate() string {
 
 // CapabilityVersions says "version list"
 // in the language the app shows.
-func CapabilityVersions() string { return In(i18n.Locale()).CapabilityVersions() }
+func CapabilityVersions() string {
+	return i18n.Say(func(l string) string { return In(l).CapabilityVersions() })
+}
 
 // CapabilityVersions says "version list"
 // in the language of msgs.
@@ -2098,7 +2496,9 @@ func (msgs Messages) CapabilityVersions() string {
 
 // DetailLoading says "Reading the package’s page…"
 // in the language the app shows.
-func DetailLoading() string { return In(i18n.Locale()).DetailLoading() }
+func DetailLoading() string {
+	return i18n.Say(func(l string) string { return In(l).DetailLoading() })
+}
 
 // DetailLoading says "Reading the package’s page…"
 // in the language of msgs.
@@ -2108,7 +2508,9 @@ func (msgs Messages) DetailLoading() string {
 
 // DetailNone says "Choose a package to see its page"
 // in the language the app shows.
-func DetailNone() string { return In(i18n.Locale()).DetailNone() }
+func DetailNone() string {
+	return i18n.Say(func(l string) string { return In(l).DetailNone() })
+}
 
 // DetailNone says "Choose a package to see its page"
 // in the language of msgs.
@@ -2118,7 +2520,9 @@ func (msgs Messages) DetailNone() string {
 
 // DetailVersion says "Version"
 // in the language the app shows.
-func DetailVersion() string { return In(i18n.Locale()).DetailVersion() }
+func DetailVersion() string {
+	return i18n.Say(func(l string) string { return In(l).DetailVersion() })
+}
 
 // DetailVersion says "Version"
 // in the language of msgs.
@@ -2128,7 +2532,9 @@ func (msgs Messages) DetailVersion() string {
 
 // DetailLatest says "Latest"
 // in the language the app shows.
-func DetailLatest() string { return In(i18n.Locale()).DetailLatest() }
+func DetailLatest() string {
+	return i18n.Say(func(l string) string { return In(l).DetailLatest() })
+}
 
 // DetailLatest says "Latest"
 // in the language of msgs.
@@ -2138,7 +2544,9 @@ func (msgs Messages) DetailLatest() string {
 
 // DetailHomepage says "Homepage"
 // in the language the app shows.
-func DetailHomepage() string { return In(i18n.Locale()).DetailHomepage() }
+func DetailHomepage() string {
+	return i18n.Say(func(l string) string { return In(l).DetailHomepage() })
+}
 
 // DetailHomepage says "Homepage"
 // in the language of msgs.
@@ -2148,7 +2556,9 @@ func (msgs Messages) DetailHomepage() string {
 
 // DetailHomepageOpen says "Open"
 // in the language the app shows.
-func DetailHomepageOpen() string { return In(i18n.Locale()).DetailHomepageOpen() }
+func DetailHomepageOpen() string {
+	return i18n.Say(func(l string) string { return In(l).DetailHomepageOpen() })
+}
 
 // DetailHomepageOpen says "Open"
 // in the language of msgs.
@@ -2158,7 +2568,9 @@ func (msgs Messages) DetailHomepageOpen() string {
 
 // DetailPublisher says "Publisher"
 // in the language the app shows.
-func DetailPublisher() string { return In(i18n.Locale()).DetailPublisher() }
+func DetailPublisher() string {
+	return i18n.Say(func(l string) string { return In(l).DetailPublisher() })
+}
 
 // DetailPublisher says "Publisher"
 // in the language of msgs.
@@ -2168,7 +2580,9 @@ func (msgs Messages) DetailPublisher() string {
 
 // DetailLicense says "License"
 // in the language the app shows.
-func DetailLicense() string { return In(i18n.Locale()).DetailLicense() }
+func DetailLicense() string {
+	return i18n.Say(func(l string) string { return In(l).DetailLicense() })
+}
 
 // DetailLicense says "License"
 // in the language of msgs.
@@ -2178,7 +2592,9 @@ func (msgs Messages) DetailLicense() string {
 
 // DetailLocation says "Location"
 // in the language the app shows.
-func DetailLocation() string { return In(i18n.Locale()).DetailLocation() }
+func DetailLocation() string {
+	return i18n.Say(func(l string) string { return In(l).DetailLocation() })
+}
 
 // DetailLocation says "Location"
 // in the language of msgs.
@@ -2188,7 +2604,9 @@ func (msgs Messages) DetailLocation() string {
 
 // DetailReveal says "Show"
 // in the language the app shows.
-func DetailReveal() string { return In(i18n.Locale()).DetailReveal() }
+func DetailReveal() string {
+	return i18n.Say(func(l string) string { return In(l).DetailReveal() })
+}
 
 // DetailReveal says "Show"
 // in the language of msgs.
@@ -2198,7 +2616,9 @@ func (msgs Messages) DetailReveal() string {
 
 // DetailSource says "Source"
 // in the language the app shows.
-func DetailSource() string { return In(i18n.Locale()).DetailSource() }
+func DetailSource() string {
+	return i18n.Say(func(l string) string { return In(l).DetailSource() })
+}
 
 // DetailSource says "Source"
 // in the language of msgs.
@@ -2208,7 +2628,9 @@ func (msgs Messages) DetailSource() string {
 
 // DetailClose says "Close"
 // in the language the app shows.
-func DetailClose() string { return In(i18n.Locale()).DetailClose() }
+func DetailClose() string {
+	return i18n.Say(func(l string) string { return In(l).DetailClose() })
+}
 
 // DetailClose says "Close"
 // in the language of msgs.
@@ -2218,7 +2640,9 @@ func (msgs Messages) DetailClose() string {
 
 // VersionsTitle says "Install a version"
 // in the language the app shows.
-func VersionsTitle() string { return In(i18n.Locale()).VersionsTitle() }
+func VersionsTitle() string {
+	return i18n.Say(func(l string) string { return In(l).VersionsTitle() })
+}
 
 // VersionsTitle says "Install a version"
 // in the language of msgs.
@@ -2229,7 +2653,7 @@ func (msgs Messages) VersionsTitle() string {
 // VersionsFor says "Choose a version of {name} from {manager}"
 // in the language the app shows.
 func VersionsFor(name string, manager string) string {
-	return In(i18n.Locale()).VersionsFor(name, manager)
+	return i18n.Say(func(l string) string { return In(l).VersionsFor(name, manager) })
 }
 
 // VersionsFor says "Choose a version of {name} from {manager}"
@@ -2240,7 +2664,9 @@ func (msgs Messages) VersionsFor(name string, manager string) string {
 
 // VersionsSearch says "Search versions"
 // in the language the app shows.
-func VersionsSearch() string { return In(i18n.Locale()).VersionsSearch() }
+func VersionsSearch() string {
+	return i18n.Say(func(l string) string { return In(l).VersionsSearch() })
+}
 
 // VersionsSearch says "Search versions"
 // in the language of msgs.
@@ -2250,7 +2676,9 @@ func (msgs Messages) VersionsSearch() string {
 
 // VersionsLoading says "Loading versions…"
 // in the language the app shows.
-func VersionsLoading() string { return In(i18n.Locale()).VersionsLoading() }
+func VersionsLoading() string {
+	return i18n.Say(func(l string) string { return In(l).VersionsLoading() })
+}
 
 // VersionsLoading says "Loading versions…"
 // in the language of msgs.
@@ -2260,7 +2688,9 @@ func (msgs Messages) VersionsLoading() string {
 
 // VersionsFailed says "Could not list versions"
 // in the language the app shows.
-func VersionsFailed() string { return In(i18n.Locale()).VersionsFailed() }
+func VersionsFailed() string {
+	return i18n.Say(func(l string) string { return In(l).VersionsFailed() })
+}
 
 // VersionsFailed says "Could not list versions"
 // in the language of msgs.
@@ -2270,7 +2700,9 @@ func (msgs Messages) VersionsFailed() string {
 
 // VersionsEmpty says "No versions to choose"
 // in the language the app shows.
-func VersionsEmpty() string { return In(i18n.Locale()).VersionsEmpty() }
+func VersionsEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).VersionsEmpty() })
+}
 
 // VersionsEmpty says "No versions to choose"
 // in the language of msgs.
@@ -2280,7 +2712,9 @@ func (msgs Messages) VersionsEmpty() string {
 
 // VersionsTruncated says "Showing the newest {count}"
 // in the language the app shows.
-func VersionsTruncated(count string) string { return In(i18n.Locale()).VersionsTruncated(count) }
+func VersionsTruncated(count string) string {
+	return i18n.Say(func(l string) string { return In(l).VersionsTruncated(count) })
+}
 
 // VersionsTruncated says "Showing the newest {count}"
 // in the language of msgs.
@@ -2290,7 +2724,9 @@ func (msgs Messages) VersionsTruncated(count string) string {
 
 // VersionsInstallLatest says "Install latest"
 // in the language the app shows.
-func VersionsInstallLatest() string { return In(i18n.Locale()).VersionsInstallLatest() }
+func VersionsInstallLatest() string {
+	return i18n.Say(func(l string) string { return In(l).VersionsInstallLatest() })
+}
 
 // VersionsInstallLatest says "Install latest"
 // in the language of msgs.
@@ -2300,7 +2736,9 @@ func (msgs Messages) VersionsInstallLatest() string {
 
 // VersionsConfirm says "Install this version"
 // in the language the app shows.
-func VersionsConfirm() string { return In(i18n.Locale()).VersionsConfirm() }
+func VersionsConfirm() string {
+	return i18n.Say(func(l string) string { return In(l).VersionsConfirm() })
+}
 
 // VersionsConfirm says "Install this version"
 // in the language of msgs.
@@ -2310,7 +2748,9 @@ func (msgs Messages) VersionsConfirm() string {
 
 // SettingsManagerStatus says "Status"
 // in the language the app shows.
-func SettingsManagerStatus() string { return In(i18n.Locale()).SettingsManagerStatus() }
+func SettingsManagerStatus() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsManagerStatus() })
+}
 
 // SettingsManagerStatus says "Status"
 // in the language of msgs.
@@ -2320,7 +2760,9 @@ func (msgs Messages) SettingsManagerStatus() string {
 
 // SettingsManagerAvailable says "Available"
 // in the language the app shows.
-func SettingsManagerAvailable() string { return In(i18n.Locale()).SettingsManagerAvailable() }
+func SettingsManagerAvailable() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsManagerAvailable() })
+}
 
 // SettingsManagerAvailable says "Available"
 // in the language of msgs.
@@ -2330,7 +2772,9 @@ func (msgs Messages) SettingsManagerAvailable() string {
 
 // SettingsManagerVersion says "Version"
 // in the language the app shows.
-func SettingsManagerVersion() string { return In(i18n.Locale()).SettingsManagerVersion() }
+func SettingsManagerVersion() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsManagerVersion() })
+}
 
 // SettingsManagerVersion says "Version"
 // in the language of msgs.
@@ -2340,7 +2784,9 @@ func (msgs Messages) SettingsManagerVersion() string {
 
 // SettingsManagerWebsite says "Website"
 // in the language the app shows.
-func SettingsManagerWebsite() string { return In(i18n.Locale()).SettingsManagerWebsite() }
+func SettingsManagerWebsite() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsManagerWebsite() })
+}
 
 // SettingsManagerWebsite says "Website"
 // in the language of msgs.
@@ -2350,7 +2796,9 @@ func (msgs Messages) SettingsManagerWebsite() string {
 
 // SettingsManagerWebsiteOpen says "Open website"
 // in the language the app shows.
-func SettingsManagerWebsiteOpen() string { return In(i18n.Locale()).SettingsManagerWebsiteOpen() }
+func SettingsManagerWebsiteOpen() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsManagerWebsiteOpen() })
+}
 
 // SettingsManagerWebsiteOpen says "Open website"
 // in the language of msgs.
@@ -2360,7 +2808,9 @@ func (msgs Messages) SettingsManagerWebsiteOpen() string {
 
 // SettingsManagersConfigure says "Configuration"
 // in the language the app shows.
-func SettingsManagersConfigure() string { return In(i18n.Locale()).SettingsManagersConfigure() }
+func SettingsManagersConfigure() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsManagersConfigure() })
+}
 
 // SettingsManagersConfigure says "Configuration"
 // in the language of msgs.
@@ -2370,7 +2820,9 @@ func (msgs Messages) SettingsManagersConfigure() string {
 
 // SettingsManagersInfo says "Details"
 // in the language the app shows.
-func SettingsManagersInfo() string { return In(i18n.Locale()).SettingsManagersInfo() }
+func SettingsManagersInfo() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsManagersInfo() })
+}
 
 // SettingsManagersInfo says "Details"
 // in the language of msgs.
@@ -2380,7 +2832,9 @@ func (msgs Messages) SettingsManagersInfo() string {
 
 // SettingsManagerExecutable says "Executable"
 // in the language the app shows.
-func SettingsManagerExecutable() string { return In(i18n.Locale()).SettingsManagerExecutable() }
+func SettingsManagerExecutable() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsManagerExecutable() })
+}
 
 // SettingsManagerExecutable says "Executable"
 // in the language of msgs.
@@ -2390,7 +2844,9 @@ func (msgs Messages) SettingsManagerExecutable() string {
 
 // SettingsManagerPackages says "Packages"
 // in the language the app shows.
-func SettingsManagerPackages() string { return In(i18n.Locale()).SettingsManagerPackages() }
+func SettingsManagerPackages() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsManagerPackages() })
+}
 
 // SettingsManagerPackages says "Packages"
 // in the language of msgs.
@@ -2400,7 +2856,9 @@ func (msgs Messages) SettingsManagerPackages() string {
 
 // SettingsManagerEnabled says "Enabled"
 // in the language the app shows.
-func SettingsManagerEnabled() string { return In(i18n.Locale()).SettingsManagerEnabled() }
+func SettingsManagerEnabled() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsManagerEnabled() })
+}
 
 // SettingsManagerEnabled says "Enabled"
 // in the language of msgs.
@@ -2410,7 +2868,9 @@ func (msgs Messages) SettingsManagerEnabled() string {
 
 // SettingsCapabilities says "Capabilities"
 // in the language the app shows.
-func SettingsCapabilities() string { return In(i18n.Locale()).SettingsCapabilities() }
+func SettingsCapabilities() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsCapabilities() })
+}
 
 // SettingsCapabilities says "Capabilities"
 // in the language of msgs.
@@ -2420,7 +2880,9 @@ func (msgs Messages) SettingsCapabilities() string {
 
 // NavManagers says "Package managers"
 // in the language the app shows.
-func NavManagers() string { return In(i18n.Locale()).NavManagers() }
+func NavManagers() string {
+	return i18n.Say(func(l string) string { return In(l).NavManagers() })
+}
 
 // NavManagers says "Package managers"
 // in the language of msgs.
@@ -2430,7 +2892,9 @@ func (msgs Messages) NavManagers() string {
 
 // AboutRepository says "GitHub"
 // in the language the app shows.
-func AboutRepository() string { return In(i18n.Locale()).AboutRepository() }
+func AboutRepository() string {
+	return i18n.Say(func(l string) string { return In(l).AboutRepository() })
+}
 
 // AboutRepository says "GitHub"
 // in the language of msgs.
@@ -2440,7 +2904,9 @@ func (msgs Messages) AboutRepository() string {
 
 // AboutRepositoryOpen says "Open in browser"
 // in the language the app shows.
-func AboutRepositoryOpen() string { return In(i18n.Locale()).AboutRepositoryOpen() }
+func AboutRepositoryOpen() string {
+	return i18n.Say(func(l string) string { return In(l).AboutRepositoryOpen() })
+}
 
 // AboutRepositoryOpen says "Open in browser"
 // in the language of msgs.
@@ -2450,7 +2916,9 @@ func (msgs Messages) AboutRepositoryOpen() string {
 
 // SettingsClearHistoryMessage says "The tasks that finished will be removed with their console output; a task still running keeps its record."
 // in the language the app shows.
-func SettingsClearHistoryMessage() string { return In(i18n.Locale()).SettingsClearHistoryMessage() }
+func SettingsClearHistoryMessage() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsClearHistoryMessage() })
+}
 
 // SettingsClearHistoryMessage says "The tasks that finished will be removed with their console output; a task still running keeps its record."
 // in the language of msgs.
@@ -2460,7 +2928,9 @@ func (msgs Messages) SettingsClearHistoryMessage() string {
 
 // SettingsClearHistoryConfirm says "Clear"
 // in the language the app shows.
-func SettingsClearHistoryConfirm() string { return In(i18n.Locale()).SettingsClearHistoryConfirm() }
+func SettingsClearHistoryConfirm() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsClearHistoryConfirm() })
+}
 
 // SettingsClearHistoryConfirm says "Clear"
 // in the language of msgs.
@@ -2470,7 +2940,9 @@ func (msgs Messages) SettingsClearHistoryConfirm() string {
 
 // SettingsStartupScanToggle says "Toggle scanning on launch"
 // in the language the app shows.
-func SettingsStartupScanToggle() string { return In(i18n.Locale()).SettingsStartupScanToggle() }
+func SettingsStartupScanToggle() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsStartupScanToggle() })
+}
 
 // SettingsStartupScanToggle says "Toggle scanning on launch"
 // in the language of msgs.
@@ -2478,19 +2950,11 @@ func (msgs Messages) SettingsStartupScanToggle() string {
 	return Catalog.Format(msgs.locale, "settingsStartupScanToggle", nil)
 }
 
-// SettingsHoldToConfirmToggle says "Toggle hold to confirm"
-// in the language the app shows.
-func SettingsHoldToConfirmToggle() string { return In(i18n.Locale()).SettingsHoldToConfirmToggle() }
-
-// SettingsHoldToConfirmToggle says "Toggle hold to confirm"
-// in the language of msgs.
-func (msgs Messages) SettingsHoldToConfirmToggle() string {
-	return Catalog.Format(msgs.locale, "settingsHoldToConfirmToggle", nil)
-}
-
 // PackagesMenuOpen says "Open details"
 // in the language the app shows.
-func PackagesMenuOpen() string { return In(i18n.Locale()).PackagesMenuOpen() }
+func PackagesMenuOpen() string {
+	return i18n.Say(func(l string) string { return In(l).PackagesMenuOpen() })
+}
 
 // PackagesMenuOpen says "Open details"
 // in the language of msgs.
@@ -2500,7 +2964,9 @@ func (msgs Messages) PackagesMenuOpen() string {
 
 // PackagesMenuCopyName says "Copy name"
 // in the language the app shows.
-func PackagesMenuCopyName() string { return In(i18n.Locale()).PackagesMenuCopyName() }
+func PackagesMenuCopyName() string {
+	return i18n.Say(func(l string) string { return In(l).PackagesMenuCopyName() })
+}
 
 // PackagesMenuCopyName says "Copy name"
 // in the language of msgs.
@@ -2511,7 +2977,7 @@ func (msgs Messages) PackagesMenuCopyName() string {
 // SettingsLanguageSystemNamed says "Follow system ({language})"
 // in the language the app shows.
 func SettingsLanguageSystemNamed(language string) string {
-	return In(i18n.Locale()).SettingsLanguageSystemNamed(language)
+	return i18n.Say(func(l string) string { return In(l).SettingsLanguageSystemNamed(language) })
 }
 
 // SettingsLanguageSystemNamed says "Follow system ({language})"

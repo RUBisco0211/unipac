@@ -4,18 +4,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/RUBisco0211/unipac/source/views/internal/testui"
+	"github.com/RUBisco0211/unipac/source/views/kit"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/theme"
 )
 
 // detail is the backdrop a dialog blurs: stripes of text, which are what makes a
 // blurred backdrop measurable — a blur turns their hard edges into gradients.
-func detail(c *ui.Context) {
-	ui.Column(c).Fill().Padding(12).Gap(6).Children(func() {
-		for i := 0; i < 8; i++ {
-			components.Text(c, "The quick brown fox jumps over the lazy dog, twice over").
-				FontSize(13)
+func detail() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12), s.Gap(6)).Children(func() {
+		for range 8 {
+			ui.Text("The quick brown fox jumps over the lazy dog, twice over").Style(s.FontSize(13))
 		}
 	})
 }
@@ -48,19 +48,18 @@ func absDiff(a, b uint32) int {
 // keeps the edges behind the panel as sharp as they were; the blur is what makes
 // the frame behind a dialog calm.
 func TestDialogBlursItsBackdrop(t *testing.T) {
-	open := false
-	var tt *ui.Tester
-	tt = ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(theme.Onevra(c))
-		detail(c)
-		Dialog(c, &open, components.DialogOptions{Label: "Test"}, func(panel ui.Element) {
-			panel.Width(320).Children(func() { components.Text(c, "a dialog") })
+	p := kit.PaletteFor(kit.DefaultWash)
+	open := ui.NewSignal(false)
+	tt := testui.Render(func() {
+		detail()
+		Dialog(p, open, DialogOptions{Label: "Test"}, func(panel ui.Element) {
+			ui.Text("a dialog")
 		})
 	}, 640, 320)
 	tt.Frame()
 	before := rough(tt)
 
-	open = true
+	open.Set(true)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
@@ -69,20 +68,22 @@ func TestDialogBlursItsBackdrop(t *testing.T) {
 	if after >= before*3/4 {
 		t.Errorf("the frame behind the dialog is as sharp as it was: %d, was %d", after, before)
 	}
+	testui.Settle(t, tt)
 }
 
 // A closed dialog leaves the window as it was.
 func TestClosedDialogLeavesNoLayer(t *testing.T) {
-	open := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(theme.Onevra(c))
-		detail(c)
-		Dialog(c, &open, components.DialogOptions{Label: "Test"}, func(panel ui.Element) {
-			panel.Children(func() { components.Text(c, "a dialog") })
+	p := kit.PaletteFor(kit.DefaultWash)
+	open := ui.NewSignal(false)
+	tt := testui.Render(func() {
+		detail()
+		Dialog(p, open, DialogOptions{Label: "Test"}, func(panel ui.Element) {
+			ui.Text("a dialog")
 		})
 	}, 640, 320)
 	tt.Frame()
 	if tt.HasText("a dialog") {
 		t.Errorf("a closed dialog drew its panel: %v", tt.Texts())
 	}
+	testui.Settle(t, tt)
 }

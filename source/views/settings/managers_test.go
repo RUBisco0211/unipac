@@ -10,9 +10,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The managers section has one category per manager the registry reported, and
-// the first of them is not showing when the page opens: the app's own settings
-// come first.
 // The managers section has one category per manager the registry reported; a
 // manager's page names its capabilities, and says when its executable is gone.
 func TestManagerPagesSayWhatTheRegistrySays(t *testing.T) {
@@ -54,7 +51,7 @@ func TestManagerPagesSayWhatTheRegistrySays(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			tt := render(t, settingsFixture().Build, 1200, 900)
+			tt := render(t, settingsFixture(), 1200, 900)
 			if tc.choose != "" {
 				choose(t, tt, tc.choose)
 			}
@@ -81,7 +78,7 @@ func TestManagerPagesSayWhatTheRegistrySays(t *testing.T) {
 // page reports about it, each under its own heading. The editable one comes
 // first, because it is what a user opened the page to do.
 func TestManagerPageListsItsTwoAreas(t *testing.T) {
-	tt := render(t, settingsFixture().Build, 1200, 900)
+	tt := render(t, settingsFixture(), 1200, 900)
 	choose(t, tt, "Homebrew")
 
 	if !tt.HasText(locales.SettingsEnableManager("Homebrew")) {
@@ -135,7 +132,7 @@ func TestManagerPageShowsItsWebsite(t *testing.T) {
 	var opened []string
 	s.OnOpenURL = func(url string) { opened = append(opened, url) }
 
-	tt := render(t, s.Build, 1200, 900)
+	tt := render(t, s, 1200, 900)
 	choose(t, tt, "Homebrew")
 	if !tt.HasText("https://brew.sh") {
 		t.Fatalf("the website is missing: %v", tt.Texts())
@@ -159,7 +156,7 @@ func TestManagerPageShowsItsWebsite(t *testing.T) {
 // The page names the version in use, because "this manager is too old for that"
 // is a question it should answer before the user asks it.
 func TestManagerPageShowsTheVersion(t *testing.T) {
-	tt := render(t, settingsFixture().Build, 1200, 900)
+	tt := render(t, settingsFixture(), 1200, 900)
 	choose(t, tt, "Homebrew")
 	if !tt.HasText("4.6.1") {
 		t.Errorf("Homebrew's version is missing: %v", tt.Texts())
@@ -174,7 +171,7 @@ func TestManagerPageShowsTheVersion(t *testing.T) {
 	// only that one fact is a dash.
 	d := fixture()
 	d.Managers[0].Version = ""
-	tt = render(t, (&View{Data: d}).Build, 1200, 900)
+	tt = render(t, &View{Data: d}, 1200, 900)
 	choose(t, tt, "Homebrew")
 	if tt.HasText("4.6.1") {
 		t.Errorf("a version survived a rebuild without one: %v", tt.Texts())
@@ -194,7 +191,7 @@ func TestManagerPageShowsTheVersion(t *testing.T) {
 // follows the inventory rather than being computed once.
 func TestManagerPageShowsItsPackageCount(t *testing.T) {
 	d := fixture()
-	tt := render(t, (&View{Data: d}).Build, 1200, 900)
+	tt := render(t, &View{Data: d}, 1200, 900)
 	choose(t, tt, "Homebrew")
 	if !tt.HasText(locales.SettingsPackageCount(1)) {
 		t.Errorf("the count is missing: %v", tt.Texts())
@@ -209,7 +206,7 @@ func TestManagerPageShowsItsPackageCount(t *testing.T) {
 	// A refresh moves the number with the inventory.
 	choose(t, tt, "Homebrew")
 	d.Rows = []manager.Package{{Name: "ripgrep", Manager: "brew"}, {Name: "fd", Manager: "brew"}}
-	d.Version++
+	d.FinishRefresh(d.Rows, nil, nil)
 	tt.Frame()
 	if !tt.HasText(locales.SettingsPackageCount(2)) {
 		t.Errorf("the count did not follow the inventory: %v", tt.Texts())
@@ -223,7 +220,7 @@ func TestManagerSwitchReachesBackend(t *testing.T) {
 	var gotOn bool
 	s.OnSetManagerEnabled = func(id string, on bool) { gotID, gotOn = id, on }
 
-	tt := render(t, s.Build, 1200, 900)
+	tt := render(t, s, 1200, 900)
 	choose(t, tt, "Homebrew")
 	if err := tt.Click(locales.SettingsEnableManager("Homebrew")); err != nil {
 		t.Fatalf("click: %v", err)
@@ -234,15 +231,38 @@ func TestManagerSwitchReachesBackend(t *testing.T) {
 	}
 }
 
+// A save that refused the change puts the switch back on what the backend kept,
+// rather than leaving a manager off that UniPac is still using.
+func TestManagerSwitchGoesBackOnARefusedSave(t *testing.T) {
+	s := settingsFixture()
+	s.OnSetManagerEnabled = func(string, bool) {}
+
+	tt := render(t, s, 1200, 900)
+	choose(t, tt, "Homebrew")
+	if err := tt.Click(locales.SettingsEnableManager("Homebrew")); err != nil {
+		t.Fatalf("click: %v", err)
+	}
+	tt.Frame()
+	if s.managers.rows[0].on.Peek() {
+		t.Fatal("the switch did not move")
+	}
+
+	s.EndSave(errors.New("permission denied"), Snapshot{})
+	tt.Frame()
+	if !s.managers.rows[0].on.Peek() {
+		t.Error("the switch stayed off after the save was refused")
+	}
+}
+
 // The chosen category follows the manager rather than its position, so a rescan
 // that adds one keeps the page the user was on.
 func TestChosenManagerSurvivesARescan(t *testing.T) {
 	s := settingsFixture()
-	tt := render(t, s.Build, 1200, 900)
+	tt := render(t, s, 1200, 900)
 	choose(t, tt, "NPM")
 
-	s.Data.Managers = append(s.Data.Managers, manager.Info{ID: "uv", Name: "UV Tool", Enabled: true})
-	s.Data.ManagersVersion++
+	managers := append(slices.Clone(s.Data.Managers), manager.Info{ID: "uv", Name: "UV Tool", Enabled: true})
+	s.Data.SetManagers(managers, s.Data.Overrides)
 	tt.Frame()
 	if !tt.HasText(locales.SettingsEnableManager("NPM")) {
 		t.Fatalf("a rescan moved the page away from NPM: %v", tt.Texts())
@@ -259,12 +279,12 @@ func TestApplySendsPath(t *testing.T) {
 	var gotID, gotPath string
 	s.OnSetManagerPath = func(id, path string) { gotID, gotPath = id, path }
 
-	tt := render(t, s.Build, 1200, 900)
+	tt := render(t, s, 1200, 900)
 	choose(t, tt, "Homebrew")
-	s.managers.rows[0].path = "/usr/local/bin/brew"
+	s.managers.rows[0].draft.Set("/usr/local/bin/brew")
 	tt.Frame()
-	if s.managers.rows[0].path != "/usr/local/bin/brew" {
-		t.Fatalf("a rebuild discarded the draft: %q", s.managers.rows[0].path)
+	if got := s.managers.rows[0].draft.Peek(); got != "/usr/local/bin/brew" {
+		t.Fatalf("a rebuild discarded the draft: %q", got)
 	}
 
 	if err := tt.Click(locales.SettingsApply()); err != nil {
@@ -273,6 +293,18 @@ func TestApplySendsPath(t *testing.T) {
 	tt.Frame()
 	if gotID != "brew" || gotPath != "/usr/local/bin/brew" {
 		t.Fatalf("apply sent %q %q, want brew /usr/local/bin/brew", gotID, gotPath)
+	}
+
+	// The save's answer installs the path the backend kept, and the Apply beside
+	// the field goes back to reading as nothing to do.
+	s.Data.Overrides = map[string]manager.Settings{"brew": {ExecPath: "/usr/local/bin/brew"}}
+	s.Data.SetManagers(slices.Clone(s.Data.Managers), s.Data.Overrides)
+	tt.Frame()
+	if got := s.managers.rows[0].draft.Peek(); got != "/usr/local/bin/brew" {
+		t.Errorf("the saved path is not in the field: %q", got)
+	}
+	if got := s.managers.rows[0].savedPath.Peek(); got != "/usr/local/bin/brew" {
+		t.Errorf("the Apply button still reads as unsaved: saved %q", got)
 	}
 }
 
@@ -285,19 +317,25 @@ func TestManagerPageShowsTheSavedState(t *testing.T) {
 		"npm":   {},
 		"cargo": {Disabled: true},
 	}
-	tt := render(t, s.Build, 1200, 900)
+	tt := render(t, s, 1200, 900)
 	choose(t, tt, "Homebrew")
 	if s.managers.rows[0].enabled {
 		t.Fatal("Homebrew's switch ignored the saved state")
 	}
+	if s.managers.rows[0].draft.Peek() != "" {
+		t.Fatalf("an unsaved path was invented: %q", s.managers.rows[0].draft.Peek())
+	}
 
-	s.managers.invalidate()
+	// A rescan reports the same overrides again, and an edit that was never
+	// applied is still the user's.
+	s.managers.rows[0].draft.Set("/tmp/draft")
+	s.Data.SetManagers(slices.Clone(s.Data.Managers), s.Data.Overrides)
 	tt.Frame()
 	if s.managers.rows[0].enabled {
 		t.Fatal("the rebuild did not restore the saved state")
 	}
-	if s.managers.rows[0].path != "" {
-		t.Fatalf("an unsaved path was invented: %q", s.managers.rows[0].path)
+	if got := s.managers.rows[0].draft.Peek(); got != "/tmp/draft" {
+		t.Fatalf("the rebuild ate the draft: %q", got)
 	}
 }
 
@@ -308,7 +346,7 @@ func TestDetectAgainReachesBackend(t *testing.T) {
 	reloaded := 0
 	s.OnReloadManagers = func() { reloaded++ }
 
-	tt := render(t, s.Build, 1200, 900)
+	tt := render(t, s, 1200, 900)
 	if err := tt.Click(locales.SettingsRedetect()); err != nil {
 		t.Fatalf("click: %v", err)
 	}
@@ -332,18 +370,84 @@ func TestDetectAgainReachesBackend(t *testing.T) {
 // user's, and the error line is what says it was not saved.
 func TestFailedManagerSaveSaysSo(t *testing.T) {
 	s := settingsFixture()
-	tt := render(t, s.Build, 1200, 900)
+	tt := render(t, s, 1200, 900)
 	choose(t, tt, "Homebrew")
 
 	s.BeginSave()
-	s.managers.rows[0].path = "/tmp/draft"
+	s.managers.rows[0].draft.Set("/tmp/draft")
 	tt.Frame()
 	s.EndSave(errors.New("permission denied"), Snapshot{})
 	tt.Frame()
 	if !tt.HasText(locales.SettingsSaveError("permission denied")) {
 		t.Errorf("the failure is not shown: %v", tt.Texts())
 	}
-	if s.managers.rows[0].path != "/tmp/draft" {
-		t.Errorf("the draft was thrown away: %q", s.managers.rows[0].path)
+	if got := s.managers.rows[0].draft.Peek(); got != "/tmp/draft" {
+		t.Errorf("the draft was thrown away: %q", got)
+	}
+}
+
+// A manager's category carries its brand mark, which is what names it in the
+// sidebar faster than its name does.
+func TestManagerCategoryCarriesItsMark(t *testing.T) {
+	v := settingsFixture()
+	v.ensure()
+	v.managers.sync(v.Data)
+
+	categories := v.managerCategories(v.pal)
+	if len(categories) != len(v.Data.Managers) {
+		t.Fatalf("%d categories for %d managers", len(categories), len(v.Data.Managers))
+	}
+	for _, cat := range categories {
+		if cat.Image == nil {
+			t.Errorf("%q has no mark", cat.Label)
+		}
+		if cat.ID != "manager:"+cat.Keywords[0] {
+			t.Errorf("%q is not keyed by its manager ID: %q", cat.Label, cat.ID)
+		}
+	}
+}
+
+// Applying a manager path while another write is already in flight queues the
+// path write: the earlier write's completion must neither overwrite the queued
+// path draft nor consume its pending state before the path write runs.
+func TestQueuedManagerPathSurvivesEarlierWriteCompletion(t *testing.T) {
+	s := settingsFixture()
+	var submitted string
+	s.OnSetManagerPath = func(_ string, path string) { submitted = path }
+
+	tt := render(t, s, 1200, 900)
+	choose(t, tt, "Homebrew")
+
+	// Start an unrelated write A.
+	s.BeginSave()
+
+	// While A is in flight, apply path B.
+	row := &s.managers.rows[0]
+	row.draft.Set("/opt/custom/brew")
+	tt.Frame()
+	s.applyPath(row)
+	if submitted != "/opt/custom/brew" {
+		t.Fatalf("submitted = %q, want /opt/custom/brew", submitted)
+	}
+
+	// Write A finishes with the old overrides: B's draft and pending state stay.
+	s.EndSave(nil, Snapshot{})
+	tt.Frame()
+	if got := row.draft.Peek(); got != "/opt/custom/brew" {
+		t.Fatalf("draft after earlier write = %q, want /opt/custom/brew", got)
+	}
+	if !row.pending {
+		t.Fatal("earlier write consumed queued path's pending state")
+	}
+
+	// Now write B runs and fails: its own completion reverts the draft and clears pending.
+	s.BeginSave()
+	s.EndSave(errors.New("not executable"), Snapshot{})
+	tt.Frame()
+	if got := row.draft.Peek(); got != "" {
+		t.Errorf("draft after failed path write = %q, want empty", got)
+	}
+	if row.pending {
+		t.Error("pending state stayed set after path write finished")
 	}
 }
