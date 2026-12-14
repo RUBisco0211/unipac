@@ -298,7 +298,7 @@ func Backdrop(wash string) { backdrop(wash, 1, 1) }
 // TranslucentBackdrop is Backdrop for a window with Vibrancy, where the
 // system's blurred material shows through the wash behind the sidebar while
 // the floating card keeps its opaque face.
-func TranslucentBackdrop(wash string) { backdrop(wash, 0.62, 0.55) }
+func TranslucentBackdrop(wash string) { backdrop(wash, 0.36, 0.32) }
 
 // backdrop lays the two gradient layers into the current parent, which must
 // stack its children: they fill it, the glow over the wash.

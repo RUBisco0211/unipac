@@ -1,21 +1,26 @@
 // Package icons holds the icons UniPac's interface draws, sourced from
-// github.com/kaugesaar/lucide-go and cached as one *ui.SVG per icon on first
-// use.
+// github.com/eduardolat/gomponents-lucide and cached as one *ui.SVG per icon on
+// first use.
 package icons
 
 import (
-	"html/template"
+	"bytes"
 	"sync"
 
+	lucide "github.com/eduardolat/gomponents-lucide"
 	"github.com/egoist/mygo/ui"
-	"github.com/kaugesaar/lucide-go"
+	"maragu.dev/gomponents"
 )
 
-func parse(svg template.HTML) *ui.SVG {
-	return ui.MustParseSVG([]byte(svg))
+func parse(node gomponents.Node) *ui.SVG {
+	var buf bytes.Buffer
+	if err := node.Render(&buf); err != nil {
+		panic(err)
+	}
+	return ui.MustParseSVG(buf.Bytes())
 }
 
-func cached(fn func(...lucide.Options) template.HTML) func() *ui.SVG {
+func cached(fn func(...gomponents.Node) gomponents.Node) func() *ui.SVG {
 	return sync.OnceValue(func() *ui.SVG {
 		return parse(fn())
 	})

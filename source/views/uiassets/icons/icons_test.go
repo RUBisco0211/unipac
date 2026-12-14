@@ -3,6 +3,7 @@ package icons
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -57,5 +58,29 @@ func TestIconsAreCached(t *testing.T) {
 	}
 	if Settings() != Settings() {
 		t.Error("Settings was parsed twice")
+	}
+}
+
+// an icon actually paints visible stroke pixels using currentColor rather than
+// parsing cleanly with an empty stroke attribute.
+func TestIconsRenderVisibleStrokes(t *testing.T) {
+	tt := ui.NewTester(func() {
+		ui.Box().Style(s.Width(48), s.Height(48), s.Background(s.RGB(255, 255, 255)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Icon(Search()).Style(s.Size(24), s.TextColor(s.RGB(0, 0, 0)))
+		})
+	}, 48, 48)
+	tt.Frame()
+	img := tt.Image()
+	dark := 0
+	for y := 0; y < 48; y++ {
+		for x := 0; x < 48; x++ {
+			px := img.RGBAAt(x, y)
+			if px.R < 200 || px.G < 200 || px.B < 200 {
+				dark++
+			}
+		}
+	}
+	if dark < 20 {
+		t.Errorf("rendered Search icon has only %d non-white pixels; stroke color is missing", dark)
 	}
 }

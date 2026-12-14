@@ -1,13 +1,13 @@
 Third-Party Notices
 ===================
 
-UniPac uses Lucide icons via github.com/kaugesaar/lucide-go.
+UniPac uses Lucide icons via github.com/eduardolat/gomponents-lucide.
 
 ------------------------------------------------------------------------
-github.com/kaugesaar/lucide-go (MIT License)
+github.com/eduardolat/gomponents-lucide (MIT License)
 ------------------------------------------------------------------------
 
-Copyright (c) 2025 Victor Kaugesaar
+Copyright (c) 2024 eduardolat
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
