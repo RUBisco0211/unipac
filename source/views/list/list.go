@@ -136,25 +136,25 @@ func (l *View) setup(pal kit.Palette) {
 	l.pal = pal
 	l.ctx = ui.Current()
 	l.signals = l.Data.Bind()
-	if l.query != nil {
-		return
+	if l.query == nil {
+		l.query = ui.NewSignal("")
+		l.sortOrder = ui.NewSignal(ui.SortOrder{Column: "name"})
+		l.chosen = ui.NewSet[string]()
+		l.managers = ui.NewSignalFunc([]string(nil), sameStrings)
+		l.managersOpen = ui.NewSignal(false)
+		l.uninstallOpen = ui.NewSignal(false)
+		l.uninstallTarget = ui.NewSignalFunc(manager.Package{}, nil)
+		l.bulkOpen = ui.NewSignal(false)
+		l.bulkTargets = ui.NewSignalFunc([]manager.Package(nil), nil)
 	}
-
-	l.query = ui.NewSignal("")
-	l.sortOrder = ui.NewSignal(ui.SortOrder{Column: "name"})
-	l.chosen = ui.NewSet[string]()
-	l.managers = ui.NewSignalFunc([]string(nil), sameStrings)
-	l.managersOpen = ui.NewSignal(false)
-	l.uninstallOpen = ui.NewSignal(false)
-	l.uninstallTarget = ui.NewSignalFunc(manager.Package{}, nil)
-	l.bulkOpen = ui.NewSignal(false)
-	l.bulkTargets = ui.NewSignalFunc([]manager.Package(nil), nil)
 
 	// The package page keeps its own dialog state; it is made here so that
 	// hasPackage can follow it before the dialog exists.
 	if l.Page.Open == nil {
 		l.Page.Open = ui.NewSignal(false)
 	}
+	// Derived memos and the pruning watch belong to the mounted view owner, so
+	// recreate them on each mount while keeping the input signals above.
 	l.enabled = ui.NewMemoFunc(l.enabledManagers, sameStrings)
 	l.selected = ui.NewMemoFunc(l.filterSelection, sameStrings)
 	l.rows = ui.NewMemoFunc(l.computeRows, samePackages)
@@ -270,17 +270,6 @@ func (l *View) sortRows(rows []manager.Package, order ui.SortOrder) {
 				strings.ToLower(l.Data.Name(a.Manager)),
 				strings.ToLower(l.Data.Name(b.Manager)),
 			)
-		case "version":
-			cmp = strings.Compare(a.Version, b.Version)
-		case "latest":
-			al, bl := a.LatestVersion, b.LatestVersion
-			if al == "" {
-				al = a.Version
-			}
-			if bl == "" {
-				bl = b.Version
-			}
-			cmp = strings.Compare(al, bl)
 		default:
 			cmp = strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 		}
@@ -375,8 +364,8 @@ func (l *View) managerCounts() managerCount {
 // refreshErrorText is the last scan's failure, worded for the page, and empty
 // when there is none.
 func (l *View) refreshErrorText() string {
-	message := l.signals.Error.Get()
-	if message == "" || l.Data.RefreshErr == nil {
+	message := l.signals.RefreshError.Get()
+	if message == "" {
 		return ""
 	}
 	return locales.PackagesRefreshError(message)
@@ -492,33 +481,39 @@ func (l *View) managerFilter() {
 		Open:    l.managersOpen,
 	})
 	kit.Popover(trigger, kit.PopoverOptions{Palette: pal, Open: l.managersOpen}, func(panel ui.Element) {
-		// The panel is made as the filter opens, so the ticks start where the
-		// filter is and the counts where the page is.
-		counts := l.counts.Peek()
-		enabled := l.enabled.Peek()
-		selected := l.selected.Peek()
-		ui.Column().Style(s.Gap(1), s.MinWidth(190)).Children(func() {
-			kit.PopoverHeader(pal, locales.SearchManagers())
-			all := ui.NewSignal(len(selected) == len(enabled))
-			ui.Watch(all.Get, func(on, _ bool) {
-				if on != (len(l.selected.Peek()) == len(l.enabled.Peek())) {
-					l.setAllManagers(on)
+		ui.DynamicOn(l.signals.ManagersVersion.Get, func(int) {
+			counts := l.counts.Peek()
+			enabled := l.enabled.Peek()
+			selected := l.selected.Peek()
+			ui.Column().Style(s.Gap(1), s.MinWidth(190)).Children(func() {
+				kit.PopoverHeader(pal, locales.SearchManagers())
+				all := ui.NewSignal(len(enabled) > 0 && len(selected) == len(enabled))
+				perBox := make(map[string]*ui.Signal[bool], len(enabled))
+				syncBoxes := func() {
+					en := l.enabled.Peek()
+					sel := l.selected.Peek()
+					all.Set(len(en) > 0 && len(sel) == len(en))
+					for id, sig := range perBox {
+						sig.Set(slices.Contains(sel, id))
+					}
+				}
+				kit.PopoverCheckRow(pal, all, locales.PackagesAllManagers()+" ("+strconv.Itoa(counts.total)+")").OnChange(func() {
+					l.setAllManagers(all.Peek())
+					syncBoxes()
+				})
+				for _, info := range l.Data.Managers {
+					if !info.Enabled {
+						continue
+					}
+					id := info.ID
+					on := ui.NewSignal(slices.Contains(selected, id))
+					perBox[id] = on
+					kit.PopoverCheckRow(pal, on, info.Name+" ("+strconv.Itoa(counts.by[id])+")").OnChange(func() {
+						l.setManager(id, on.Peek())
+						syncBoxes()
+					})
 				}
 			})
-			kit.PopoverCheckRow(pal, all, locales.PackagesAllManagers()+" ("+strconv.Itoa(counts.total)+")")
-			for _, info := range l.Data.Managers {
-				if !info.Enabled {
-					continue
-				}
-				id := info.ID
-				on := ui.NewSignal(slices.Contains(selected, id))
-				ui.Watch(on.Get, func(checked, _ bool) {
-					if checked != slices.Contains(l.selected.Peek(), id) {
-						l.setManager(id, checked)
-					}
-				})
-				kit.PopoverCheckRow(pal, on, info.Name+" ("+strconv.Itoa(counts.by[id])+")")
-			}
 		})
 	})
 }
@@ -650,7 +645,9 @@ func (l *View) body() {
 	ui.DynamicOn(func() bodyMode { return l.mode.Get() }, func(mode bodyMode) {
 		switch mode {
 		case errorBody:
-			parts.Placeholder(locales.PackagesLoadError(l.Data.LoadErr.Error()))
+			parts.Placeholder(func() string {
+				return locales.PackagesLoadError(l.signals.LoadError.Get())
+			})
 		case scanningBody:
 			// Nothing cached yet: say what is happening instead of claiming the
 			// inventory is empty.

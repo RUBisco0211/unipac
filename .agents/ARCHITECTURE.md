@@ -400,8 +400,8 @@ Three rules keep the graph acyclic and the modules honest:
   fields (`Data`, `OnRetry`, ...) and calls back into `App` through them; it
   never reaches for another page or for the window.
 
-A page's exported API is the builder (`Build(c *ui.Context)`), its synchronizer
-(`Sync`), and the few state transitions the shell drives, such as
+A page's exported API is its retained builder (`Build(pal kit.Palette)` or
+`Build()`), plus the few state transitions the shell drives, such as
 `search.View.BeginQuery`/`Apply` for a result that must not overwrite a newer
 query, `settings.View.BeginSave`/`EndSave` for one write at a time, and
 `tasks.View.BeginOutput`/`FinishOutput` for a console fetch. Everything else is
@@ -468,13 +468,13 @@ in the frame it gets it instead of growing into it, as the table would on the
 frame after a switch. Only these pages animate: a settings category snaps
 instead, for the reason its own section gives.
 
-Rules that replace the Vue ones:
+Rules for the retained MyGo 1.0 UI:
 
-- Each page is a struct holding retained state; its `Build(c *ui.Context)` method builds the interface from that state on every frame.
-- Builders run on the UI thread. No I/O, no command execution, no parsing, no blocking.
-- Elements expire at the end of a build pass. Store application state and `ui.Handle`, never an element or its parts.
-- Give stateful controls stable identity with `c.Key(...)` before construction.
-- Bind directly to persistent model fields. A value recomputed each pass loses the edit before its notice; write derived values back in `OnClick`.
+- Each page is a struct holding retained signals and state; its `Build(pal kit.Palette)` (or `Build()`) method mounts the element tree once per view mount, and mounted elements update reactively through signals, memos, and bindings.
+- View builders run on the UI thread. No I/O, no command execution, no parsing, no blocking.
+- Input signals and selection sets may survive remounts (such as page switches or wash changes), while derived `ui.Memo` and `ui.Watch` computations belong to the mounted view owner and must be recreated on each mount.
+- Give stateful controls stable identity with `.Key(...)` where reconciliation needs it.
+- Bind reactive attributes directly to signals, memos, or closures rather than reading signals once in the view body.
 - Keep slow work out of the builder and publish results through `Window.Update`.
 
 Actions are never hidden. A button whose manager lacks the capability stays

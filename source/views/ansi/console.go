@@ -304,6 +304,8 @@ func (st ansiStyle) attr(t *ui.Theme) s.Attr {
 		fg, fgSet = ansiPalette(t)[st.fgIndex+8], true
 	}
 	var attrs []s.Attr
+	var textColor s.Color
+	var textColorSet bool
 	if st.reverse {
 		// Swap what a terminal would draw: the text color becomes the
 		// background and the console's background becomes the text.
@@ -315,10 +317,11 @@ func (st ansiStyle) attr(t *ui.Theme) s.Attr {
 		if st.bgSet {
 			background = st.bg
 		}
-		attrs = append(attrs, s.TextColor(background), s.Background(foreground))
+		textColor, textColorSet = background, true
+		attrs = append(attrs, s.Background(foreground))
 	} else {
 		if fgSet {
-			attrs = append(attrs, s.TextColor(fg))
+			textColor, textColorSet = fg, true
 		}
 		if st.bgSet {
 			attrs = append(attrs, s.Background(st.bg))
@@ -326,10 +329,13 @@ func (st ansiStyle) attr(t *ui.Theme) s.Attr {
 	}
 	if st.dim {
 		color := t.TextMuted
-		if fgSet {
-			color = fg
+		if textColorSet {
+			color = textColor
 		}
-		attrs = append(attrs, s.TextColor(color.Alpha(0.7)))
+		textColor, textColorSet = color.Alpha(0.7), true
+	}
+	if textColorSet {
+		attrs = append(attrs, s.TextColor(textColor))
 	}
 	if st.bold {
 		attrs = append(attrs, s.FontWeight(s.Semibold))

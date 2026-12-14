@@ -97,7 +97,10 @@ func TestButton(t *testing.T) {
 				Palette: p, Label: "Delete", Variant: kit.ButtonDanger,
 				OnClick: func() { clicks.Update(func(n int) int { return n + 10 }) },
 			})
-			kit.Button(kit.ButtonOptions{Palette: p, Label: "Later", Disabled: off})
+			kit.Button(kit.ButtonOptions{
+				Palette: p, Label: "Later", Disabled: off,
+				OnClick: func() { clicks.Update(func(n int) int { return n + 100 }) },
+			})
 		})
 	}, 320, 240)
 	if err := tt.Click("Save"); err != nil {
@@ -118,6 +121,15 @@ func TestButton(t *testing.T) {
 	}
 	if got := clicks.Peek(); got != 11 {
 		t.Errorf("a disabled button ran: clicks %d", got)
+	}
+	// Enabling it lets the same callback run.
+	off.Set(false)
+	tt.Frame()
+	if err := tt.Click("Later"); err != nil {
+		t.Fatal(err)
+	}
+	if got := clicks.Peek(); got != 111 {
+		t.Errorf("clicks %d after enabling Later, want 111", got)
 	}
 	settle(t, tt)
 }
@@ -539,5 +551,98 @@ func TestWindowShell(t *testing.T) {
 	if !atTop.HasText("settings body") {
 		t.Errorf("the view at the top does not show: %q", atTop.Texts())
 	}
+	if atTop.HasText("Settings") {
+		t.Errorf("AtTop kept the shell header title: %q", atTop.Texts())
+	}
 	settle(t, atTop)
+}
+
+// Alternating table rows show a subtle zebra stripe so wide rows stay easy to
+// scan across columns.
+func TestTableZebraStripes(t *testing.T) {
+	type row struct {
+		ID   int
+		Name string
+	}
+	rows := ui.NewSignalFunc([]row{{1, "alpha"}, {2, "beta"}, {3, "gamma"}}, nil)
+	tt := ui.NewTester(func() {
+		p := kit.Use("paper")
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.Card)).Children(func() {
+			kit.Table(rows, func(r row) int { return r.ID }, kit.TableOptions[row, int]{
+				Palette:   p,
+				Columns:   []ui.TableColumn{{Title: "Name", Width: 200}},
+				Cell:      func(r row, col int) { ui.Text(r.Name) },
+				RowHeight: 40,
+				Round:     true,
+			})
+		})
+	}, 360, 260)
+	tt.Frame()
+	r0, ok0 := tt.Find("alpha")
+	r1, ok1 := tt.Find("beta")
+	if !ok0 || !ok1 {
+		t.Fatalf("rows missing: %v", tt.Texts())
+	}
+	img := tt.Image()
+	// Sample open background pixels inside the column to the right of the text.
+	c0 := img.RGBAAt(150, int(r0.Y+r0.H/2))
+	c1 := img.RGBAAt(150, int(r1.Y+r1.H/2))
+	if c0 == c1 {
+		t.Errorf("odd row (%v) has the same background as even row (%v); want zebra striping", c1, c0)
+	}
+	settle(t, tt)
+}
+
+// An open dialog dims the backdrop behind its panel in addition to blurring it.
+func TestDialogBackdropDarkens(t *testing.T) {
+	open := ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		p := kit.Use("paper")
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(255, 255, 255)))
+		kit.Dialog(p, open, func(panel ui.Element) {
+			kit.DialogTitle(p, "Confirm")
+		})
+	}, 640, 480)
+	tt.Frame()
+	img := tt.Image()
+	// Top-left corner is outside the centered panel and over the pure-white page.
+	px := img.RGBAAt(12, 12)
+	if px.R > 230 && px.G > 230 && px.B > 230 {
+		t.Errorf("dialog backdrop corner is %v; want a darkened scrim over white", px)
+	}
+	settle(t, tt)
+}
+
+// Actionable sidebar items are keyboard-focusable buttons; non-interactive ones
+// stay out of the Tab order.
+func TestSidebarItemKeyboardFocus(t *testing.T) {
+	clicked := false
+	tt := ui.NewTester(func() {
+		p := kit.Use("amber")
+		kit.Sidebar(func() {
+			kit.SidebarItem(kit.SidebarItemOptions{
+				Palette: p,
+				Label:   "Packages",
+				OnClick: func() { clicked = true },
+			})
+			kit.SidebarItem(kit.SidebarItemOptions{
+				Palette: p,
+				Label:   "Static",
+			})
+		})
+	}, 260, 200)
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Packages"); !ok {
+		t.Fatal("actionable SidebarItem does not have RoleButton")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Static"); ok {
+		t.Fatal("non-interactive SidebarItem should not have RoleButton")
+	}
+	if err := tt.Click("Packages"); err != nil {
+		t.Fatal(err)
+	}
+	if !clicked {
+		t.Error("clicking SidebarItem did not run OnClick")
+	}
+	settle(t, tt)
 }

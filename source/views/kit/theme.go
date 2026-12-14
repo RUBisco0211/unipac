@@ -135,6 +135,7 @@ type Palette struct {
 
 	Sidebar       s.Color // a sidebar's fill: none, it is drawn on the wash
 	RowHover      s.Color
+	RowStripe     s.Color // alternating table row tint (zebra striping)
 	RowSelTop     s.Color // a chosen row's raised pill: the gradient's top stop
 	RowSelBottom  s.Color // and the one at its foot, which shades it like a bevel
 	RowSelBorder  s.Color
@@ -192,8 +193,9 @@ func PaletteFor(wash string) Palette {
 		CardShadow2: s.BoxShadow{Y: 0, Blur: 1, Color: mk(s.RGB(0, 0, 0), s.RGB(0, 0, 0), 0.02, 0.08)},
 		FloatShadow: s.BoxShadow{Y: 4, Blur: 14, Color: mk(s.RGB(0, 0, 0), s.RGB(0, 0, 0), 0.08, 0.32)},
 
-		Sidebar:  s.Transparent,
-		RowHover: mk(s.RGB(0, 0, 0), s.RGB(255, 255, 255), 0.045, 0.07),
+		Sidebar:   s.Transparent,
+		RowHover:  mk(s.RGB(0, 0, 0), s.RGB(255, 255, 255), 0.045, 0.07),
+		RowStripe: mk(s.RGB(0, 0, 0), s.RGB(255, 255, 255), 0.024, 0.032),
 		// The chosen row is a ceramic pill: a face lit at its top and
 		// shaded at its foot, a crisp edge, a highlight inside that edge
 		// and two shadows, one grounding it and one lifting it.
@@ -226,7 +228,7 @@ func PaletteFor(wash string) Palette {
 		SuccessBg:     mk(s.Oklch(0.540, 0.140, 150), s.Oklch(0.740, 0.140, 150), 0.14, 0.18),
 		WarningBg:     mk(s.Oklch(0.620, 0.130, 72), s.Oklch(0.800, 0.130, 78), 0.16, 0.18),
 		DangerBg:      mk(s.Oklch(0.550, 0.180, 25), s.Oklch(0.680, 0.170, 25), 0.12, 0.20),
-		Overlay:       mk(s.Oklch(0.200, 0.010, t.hue), s.Oklch(0.050, 0.010, t.hue), 0.28, 0.55),
+		Overlay:       mk(s.Oklch(0.180, 0.010, t.hue), s.Oklch(0.040, 0.010, t.hue), 0.34, 0.56),
 		Popover:       mk(s.RGB(255, 255, 255), s.Hex("#26262b"), 0.99, 0.98),
 	}
 }
@@ -291,21 +293,22 @@ func themeFrom(p Palette, dark bool) *ui.Theme {
 // Backdrop paints a wash across the parent being filled, as a shell calls it
 // before the window's content: the gradient itself, and a soft glow at the
 // top right corner over it.
-func Backdrop(wash string) { backdrop(wash, 1) }
+func Backdrop(wash string) { backdrop(wash, 1, 1) }
 
 // TranslucentBackdrop is Backdrop for a window with Vibrancy, where the
-// system's material shows faintly through the gradient.
-func TranslucentBackdrop(wash string) { backdrop(wash, 0.95) }
+// system's blurred material shows through the wash behind the sidebar while
+// the floating card keeps its opaque face.
+func TranslucentBackdrop(wash string) { backdrop(wash, 0.62, 0.55) }
 
 // backdrop lays the two gradient layers into the current parent, which must
 // stack its children: they fill it, the glow over the wash.
-func backdrop(wash string, alpha float32) {
+func backdrop(wash string, lightAlpha, darkAlpha float32) {
 	w := WashByID(wash)
 	t := w.tone
 	stops := make([]ui.GradientStop, 0, len(w.Light))
 	for i := range w.Light {
 		stops = append(stops, ui.GradientStop{
-			Color: pair(w.Light[i].Alpha(alpha), w.Dark[i].Alpha(alpha)),
+			Color: pair(w.Light[i].Alpha(lightAlpha), w.Dark[i].Alpha(darkAlpha)),
 			At:    float32(i) / float32(len(w.Light)-1),
 		})
 	}
@@ -318,8 +321,8 @@ func backdrop(wash string, alpha float32) {
 	// middle of the window. It is a pair of its own, made here as the wash
 	// is painted.
 	glow := pair(
-		s.Oklch(0.999, t.tint*0.30, t.hue).Alpha(0.55),
-		s.Oklch(0.700, t.vivid*0.60, t.accent).Alpha(0.16),
+		s.Oklch(0.999, t.tint*0.30, t.hue).Alpha(0.55*lightAlpha),
+		s.Oklch(0.700, t.vivid*0.60, t.accent).Alpha(0.16*darkAlpha),
 	)
 	ui.Box().Key("glow").Style(
 		s.Position(s.Absolute), s.Insets(0),

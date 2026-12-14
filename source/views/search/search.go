@@ -139,8 +139,14 @@ func (v *View) Build(pal kit.Palette) {
 	ui.Watch(v.signals.ManagersVersion.Get, func(int, int) { v.syncManagers() })
 	// A click on a row opens its own page. The table's choice is the row, so a
 	// click on another row is the next page and a second click on the same one
-	// is no change.
+	// is no change. Skip the initial value on mount so returning to Search does
+	// not reopen a closed dialog for the previously selected row.
+	firstSelection := true
 	ui.Watch(v.selected.Get, func(key, prev string) {
+		if firstSelection {
+			firstSelection = false
+			return
+		}
 		if key == "" || key == prev {
 			return
 		}
@@ -392,28 +398,29 @@ func (v *View) managersMenu() {
 		panel.Style(s.Width(210), s.Gap(1))
 		kit.PopoverHeader(v.pal, locales.SearchManagers())
 
-		// The panel is made as the menu opens, so the ticks start where the
-		// filter is.
-		managers := v.searchableManagers()
-		checked := make(map[string]*ui.Signal[bool], len(managers))
-		all := ui.NewSignal(v.allManagersSelected())
-		kit.PopoverCheckRow(v.pal, all, locales.PackagesAllManagers()).OnChange(func() {
-			on := all.Peek()
-			for _, info := range managers {
-				checked[info.ID].Set(on)
-			}
-			v.managerAll = on
-			v.setAllManagers(on)
-		})
-		for _, info := range managers {
-			id := info.ID
-			on := ui.NewSignal(v.managerFilter[id])
-			checked[id] = on
-			kit.PopoverCheckRow(v.pal, on, info.Name).OnChange(func() {
-				v.setManager(id, on.Peek())
-				all.Set(v.allManagersSelected())
+		ui.DynamicOn(v.signals.ManagersVersion.Get, func(int) {
+			// Rebuild the rows when managers change while the popover is open.
+			managers := v.searchableManagers()
+			checked := make(map[string]*ui.Signal[bool], len(managers))
+			all := ui.NewSignal(v.allManagersSelected())
+			kit.PopoverCheckRow(v.pal, all, locales.PackagesAllManagers()).OnChange(func() {
+				on := all.Peek()
+				for _, info := range managers {
+					checked[info.ID].Set(on)
+				}
+				v.managerAll = on
+				v.setAllManagers(on)
 			})
-		}
+			for _, info := range managers {
+				id := info.ID
+				on := ui.NewSignal(v.managerFilter[id])
+				checked[id] = on
+				kit.PopoverCheckRow(v.pal, on, info.Name).OnChange(func() {
+					v.setManager(id, on.Peek())
+					all.Set(v.allManagersSelected())
+				})
+			}
+		})
 	})
 }
 
@@ -537,15 +544,6 @@ func (v *View) rows() []manager.Package {
 				strings.ToLower(v.Data.Name(a.Manager)),
 				strings.ToLower(v.Data.Name(b.Manager)),
 			)
-		case "latest":
-			al, bl := a.LatestVersion, b.LatestVersion
-			if al == "" {
-				al = a.Version
-			}
-			if bl == "" {
-				bl = b.Version
-			}
-			cmp = strings.Compare(al, bl)
 		default:
 			cmp = strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 		}

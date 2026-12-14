@@ -106,7 +106,11 @@ func (p *PackagePage) Build(o PackagePageOptions) {
 	if p.pkg.Name == "" {
 		return
 	}
-	Dialog(o.Palette, p.Open, DialogOptions{Label: p.pkg.Name}, func(panel ui.Element) {
+	Dialog(o.Palette, p.Open, DialogOptions{}, func(panel ui.Element) {
+		panel.Label(func() string {
+			p.rev.Get()
+			return p.pkg.Name
+		})
 		// Selectable: the page is read to be copied — the summary into a note, a
 		// license into a report — and one scope covers every paragraph, so a drag
 		// across the summary's lines takes all of them.

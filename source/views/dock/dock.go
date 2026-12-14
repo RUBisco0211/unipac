@@ -54,6 +54,9 @@ type State struct {
 	// Label names the edge for assistive technology, which a page words for what
 	// the dock holds.
 	Label string
+	// CanExpand, when set, gates whether the dock body may open (by shortcut,
+	// toggle or drag): returning false keeps the dock header-only.
+	CanExpand func() bool
 
 	// dragFrom is where the pointer pressed the edge, in window DIPs, and
 	// dragHeight the height it had then; dragging says a drag is in flight.
@@ -136,8 +139,9 @@ func View(d *State, content, header, body func()) {
 	}
 	d.ensure()
 	size := ui.Current().Size()
+	canExpand := func() bool { return d.CanExpand == nil || d.CanExpand() }
 	// The animation runs from the body folded to open, and back.
-	progress := ui.AnimateTo(func() float32 { return target(!d.Open.Get()) }, Motion)
+	progress := ui.AnimateTo(func() float32 { return target(!d.Open.Get() || !canExpand()) }, Motion)
 
 	// height is the body's height, within the limits and never more than the
 	// window can give while the content above keeps its share.
@@ -155,7 +159,7 @@ func View(d *State, content, header, body func()) {
 	// shown is how much of the body the animation uncovers, in whole pixels: the
 	// edge moves, and a sub-pixel height reads as a hop.
 	shown := func() float32 {
-		if body == nil {
+		if body == nil || !canExpand() {
 			return 0
 		}
 		return float32(math.Round(float64(height() * progress.Get())))
@@ -228,21 +232,27 @@ func (d *State) edge() {
 		s.Cursor(s.CursorResizeNS),
 	)
 	edge.Label(d.Label)
+	edge.KeepFocus()
 	edge.OnPointer(d.pointer)
 }
 
 // pointer handles the edge's pointer: a press starts a drag, a move sets the
 // height, and a double click folds the dock.
 func (d *State) pointer(ev ui.PointerEvent) {
+	if d.CanExpand != nil && !d.CanExpand() {
+		d.endDrag()
+		return
+	}
 	switch ev.Kind {
 	case ui.PointerPress:
+		if ev.Button != 0 {
+			return
+		}
 		if ev.Clicks >= 2 {
 			d.fold()
 			return
 		}
-		if ev.Button == 0 {
-			d.beginDrag(ev.Window.Y)
-		}
+		d.beginDrag(ev.Window.Y)
 	case ui.PointerMove:
 		d.dragTo(ev.Window.Y)
 	case ui.PointerRelease, ui.PointerCancel:

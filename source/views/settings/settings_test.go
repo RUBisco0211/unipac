@@ -361,6 +361,12 @@ func TestSettingsNotificationsArePerOperation(t *testing.T) {
 	if got := s.outcomes[tasks.KindUninstall].failure.Peek(); got {
 		t.Error("the uninstall failure box kept its old value")
 	}
+	wantLabel := locales.SettingsNotifyOutcome(locales.TasksKindUninstall(), locales.SettingsNotifyFailure())
+	if box, ok := tt.AccessByRole(ui.RoleCheckBox, wantLabel); !ok {
+		t.Errorf("missing checkbox %q", wantLabel)
+	} else if box.Checked {
+		t.Errorf("checkbox %q is still checked after backend turned it off", wantLabel)
+	}
 }
 
 // The master switch is the first row, and off means nothing is announced: the

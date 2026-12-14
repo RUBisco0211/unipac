@@ -208,6 +208,13 @@ func TestDockDrawsItsTopEdge(t *testing.T) {
 	}
 	if got, want := line(), win-HeaderHeight-240; got != want {
 		t.Errorf("the edge is at %d, want the dock's own edge at %d", got, want)
+	} else {
+		img := tt.Image()
+		edgePx := img.RGBAAt(wide/2, got)
+		fillPx := img.RGBAAt(wide/2, got+2)
+		if edgePx == fillPx {
+			t.Errorf("top edge pixel %v matches pane fill %v; want a distinct hairline border", edgePx, fillPx)
+		}
 	}
 
 	// Halfway through folding, the line has moved down with the edge.

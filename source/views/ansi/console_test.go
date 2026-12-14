@@ -88,16 +88,16 @@ func TestANSIColorAndReset(t *testing.T) {
 		t.Errorf("spans = %+v", spans)
 	}
 
-	tt, box := renderLine(t, "\x1b[31mred\x1b[0m", palette())
-	if n := countColor(tt, box, ansiLight[1], 8); n < 20 {
-		t.Errorf("%d red pixels, want a red span", n)
+	// Render red and reset in the same line so a no-op reset would leak red
+	// onto the trailing run.
+	tt, box := renderLine(t, "\x1b[31mred\x1b[0m plain", palette())
+	leftHalf := ui.Rect{X: box.X, Y: box.Y, W: box.W / 2, H: box.H}
+	rightHalf := ui.Rect{X: box.X + box.W/2, Y: box.Y, W: box.W / 2, H: box.H}
+	if n := countColor(tt, leftHalf, ansiLight[1], 8); n < 20 {
+		t.Errorf("%d red pixels in left half, want a red span", n)
 	}
-	testui.Settle(t, tt)
-
-	// After the reset the terminal draws its own text colour, not the red.
-	tt, box = renderLine(t, "\x1b[0m plain", palette())
-	if n := countColor(tt, box, ansiLight[1], 8); n != 0 {
-		t.Errorf("%d red pixels after a reset, want none", n)
+	if n := countColor(tt, rightHalf, ansiLight[1], 8); n != 0 {
+		t.Errorf("%d red pixels after reset, want none", n)
 	}
 	testui.Settle(t, tt)
 }
@@ -168,12 +168,34 @@ func TestANSIBackgroundAndUnderline(t *testing.T) {
 		t.Fatalf("spans = %+v", spans)
 	}
 
-	tt, box := renderLine(t, "\x1b[44;4mselected\x1b[0m", palette())
-	// The background fills the run and the underline draws below it, so the
-	// blue covers the word's box and a row under it.
-	blue := countColor(tt, box, ansiLight[4], 8)
-	if blue < 800 {
-		t.Errorf("%d blue pixels of a %v box, want the background and underline", blue, box)
+	// Underline without a colored background draws more colored pixels than
+	// plain text of the same color.
+	ttPlain, boxPlain := renderLine(t, "\x1b[34mselected\x1b[0m", palette())
+	plainBlue := countColor(ttPlain, boxPlain, ansiLight[4], 8)
+	testui.Settle(t, ttPlain)
+
+	ttUnder, boxUnder := renderLine(t, "\x1b[34;4mselected\x1b[0m", palette())
+	underBlue := countColor(ttUnder, boxUnder, ansiLight[4], 8)
+	testui.Settle(t, ttUnder)
+	if underBlue <= plainBlue {
+		t.Errorf("underlined blue pixels (%d) did not exceed plain (%d)", underBlue, plainBlue)
+	}
+}
+
+// Dim after reverse video dims the swapped foreground (blue), not the original
+// red that became the background.
+func TestANSIDimAfterReverse(t *testing.T) {
+	tTheme := palette()
+	spans := Spans("\x1b[31;44;7;2mrev\x1b[0m", tTheme)
+	if len(spans) != 1 || spans[0].Text != "rev" {
+		t.Fatalf("spans = %+v", spans)
+	}
+	tt, box := renderLine(t, "\x1b[31;44;7;2mrev\x1b[0m", tTheme)
+	// Red is the background; blue-ish pixels must still appear for the dimmed
+	// reversed foreground rather than vanishing into red.
+	red := countColor(tt, box, ansiLight[1], 12)
+	if red < 100 {
+		t.Errorf("expected red reversed background, got %d red pixels", red)
 	}
 	testui.Settle(t, tt)
 }

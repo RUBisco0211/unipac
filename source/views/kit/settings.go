@@ -66,6 +66,9 @@ type SettingsOptions struct {
 	// Active names the category shown. Give it its starting value: the
 	// first category's ID when it is nil.
 	Active *ui.Signal[string]
+	// Query, when set, holds the search text so it survives a rebuild of
+	// the surface (e.g. when switching background wash or reloading managers).
+	Query *ui.Signal[string]
 	// SearchPlaceholder and SearchLabel are the search field's placeholder
 	// and its name for assistive technology.
 	SearchPlaceholder string
@@ -92,7 +95,10 @@ func Settings(o SettingsOptions) {
 	if o.Top == 0 {
 		o.Top = TopBar
 	}
-	query := ui.NewSignal("")
+	query := o.Query
+	if query == nil {
+		query = ui.NewSignal("")
+	}
 	active := o.Active
 	if active == nil {
 		active = ui.NewSignal(firstCategoryID(o.Sections))
@@ -142,7 +148,10 @@ func Settings(o SettingsOptions) {
 							Icon:    cat.Icon,
 							Image:   cat.Image,
 							Label:   cat.Label,
-							Active:  func() bool { return active.Get() == cat.ID },
+							Active: func() bool {
+								cats := shown.Get()
+								return len(cats) > 0 && cats[0].Cat.ID == cat.ID
+							},
 							OnClick: func() { active.Set(cat.ID) },
 						})
 					})
@@ -300,7 +309,7 @@ func categoryMatches(cat SettingsCategory, q string) bool {
 // filterCategory returns the category with only the groups and rows the
 // search finds; with no search it is the category itself.
 func filterCategory(cat SettingsCategory, q string) SettingsCategory {
-	if q == "" {
+	if q == "" || containsWord(cat.Label, q) || containsAny(cat.Keywords, q) {
 		return cat
 	}
 	out := cat
@@ -422,7 +431,7 @@ func settingsRow(p Palette, r SettingsRow) {
 	row.Children(func() {
 		ui.Row().Style(s.Grow(1), s.MinWidth(0)).Children(label)
 		if r.Control != nil {
-			ui.Row().Style(s.Shrink(0), s.Gap(8), s.Align(s.Center)).Children(r.Control)
+			ui.Row().Style(s.Shrink(1), s.MinWidth(0), s.Gap(8), s.Align(s.Center)).Children(r.Control)
 		}
 	})
 }

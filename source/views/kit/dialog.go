@@ -11,6 +11,19 @@ import (
 
 var dialogMotion = ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut}
 
+// blurredScrim paints a backdrop blur and then a translucent darkening scrim
+// over it. MyGo skips an element's Background when a Material is set, so both
+// layers live in one Material.
+type blurredScrim struct {
+	blur  glass.Blur
+	color s.Color
+}
+
+func (m blurredScrim) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
+	m.blur.PaintMaterial(p, box, radii)
+	p.Fill(box, m.color, radii[0])
+}
+
 // Dialog shows a panel over the window while open is true, centred on a
 // backdrop of the wash's overlay with what is behind it blurred: a card that
 // fades and lifts in, and goes the same way. What fn makes goes into the
@@ -21,7 +34,7 @@ var dialogMotion = ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseO
 func Dialog(p Palette, open *ui.Signal[bool], fn func(panel ui.Element)) {
 	p = p.resolved()
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
-		backdrop.Style(s.Background(p.Overlay)).Material(glass.Blur{Radius: 8})
+		backdrop.Material(blurredScrim{blur: glass.Blur{Radius: 8}, color: p.Overlay})
 		panel.Style(
 			s.MinWidth(320), s.MaxWidth(560), s.Padding(20), s.Gap(14),
 			s.Background(p.Card), s.BorderWidth(1), s.BorderColor(p.CardBorder),

@@ -42,11 +42,13 @@ type managerState struct {
 // typing, and the path last saved. The fields are what the backend reported; the
 // signals are what the controls show, which a save moves back to the fields.
 type managerRow struct {
-	info    manager.Info
-	enabled bool
-	saved   string
-	on      *ui.Signal[bool]
-	draft   *ui.Signal[string]
+	info      manager.Info
+	enabled   bool
+	saved     string
+	submitted string
+	pending   bool
+	on        *ui.Signal[bool]
+	draft     *ui.Signal[string]
 	// savedPath is the saved executable path as a signal, so that the Apply
 	// beside the field turns itself off the moment a save takes the path.
 	savedPath *ui.Signal[string]
@@ -102,9 +104,14 @@ func (m *managerState) restore(data *inventory.Data) {
 	for i := range m.rows {
 		row := &m.rows[i]
 		saved := data.Overrides[row.info.ID]
-		if row.draft.Peek() == row.saved || saved.ExecPath != row.saved {
+		current := row.draft.Peek()
+		// Preserve edits the user typed after clicking Apply: only replace the
+		// draft if it was untouched or still matches what we submitted.
+		if current == row.saved || (row.pending && strings.TrimSpace(current) == row.submitted) {
 			row.draft.Set(saved.ExecPath)
 		}
+		row.pending = false
+		row.submitted = ""
 		row.enabled, row.saved = !saved.Disabled, saved.ExecPath
 		row.on.Set(row.enabled)
 		row.savedPath.Set(saved.ExecPath)
@@ -304,6 +311,8 @@ func (v *View) applyPath(row *managerRow) {
 	if path == row.savedPath.Peek() || v.OnSetManagerPath == nil {
 		return
 	}
+	row.submitted = path
+	row.pending = true
 	v.OnSetManagerPath(row.info.ID, path)
 }
 

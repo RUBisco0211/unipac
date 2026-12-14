@@ -118,6 +118,7 @@ type View struct {
 	// the error itself worded it, wrapped for the line when the line is made.
 	err              *ui.Signal[string]
 	active           *ui.Signal[string]
+	query            *ui.Signal[string]
 	clearOpen        *ui.Signal[bool]
 	backgroundSig    *ui.Signal[string]
 	autoScanSig      *ui.Signal[bool]
@@ -189,6 +190,9 @@ func (v *View) ensure() {
 	}
 	if v.active == nil {
 		v.active = ui.NewSignal(categoryGeneral)
+	}
+	if v.query == nil {
+		v.query = ui.NewSignal("")
 	}
 	if v.clearOpen == nil {
 		v.clearOpen = ui.NewSignal(false)
@@ -316,6 +320,7 @@ func (v *View) surface(key surfaceKey) {
 			// another wash remakes the surface, and the page the user was on
 			// stays the one showing.
 			Active:            v.active,
+			Query:             v.query,
 			SearchPlaceholder: locales.SettingsSearch(),
 			SearchLabel:       locales.SettingsSearch(),
 			EmptyText:         locales.SettingsSearchEmpty(),
@@ -626,14 +631,13 @@ func (v *View) logLevelControl(p kit.Palette) {
 // languageControl chooses the language the app speaks, or follows the desktop.
 func (v *View) languageControl(p kit.Palette) {
 	onUserChange(v.languageSig, &v.language, v.OnSetLanguage)
-	system := systemLanguageLabel(v.language)
 	kit.Select(kit.SelectOptions[string]{
 		Palette: p,
 		Value:   v.languageSig,
 		Options: append([]string{""}, v.languages...),
 		Label: func(tag string) string {
 			if tag == "" {
-				return system
+				return systemLanguageLabel(v.languageSig.Peek())
 			}
 			return languageLabel(tag)
 		},

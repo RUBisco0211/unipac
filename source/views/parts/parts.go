@@ -106,7 +106,7 @@ func LoadingBar(e ui.Element) {
 }
 
 // Placeholder fills a page with a centred icon and a line of text.
-func Placeholder(text string) {
+func Placeholder[V ui.StringValue](text V) {
 	ui.Column().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center),
 		s.Gap(12), s.Padding(24),
@@ -121,8 +121,8 @@ func Placeholder(text string) {
 func Fields() []ui.TableColumn {
 	return []ui.TableColumn{
 		{Title: locales.TablePackage(), ID: "name", MinWidth: 180, Sortable: true, Fixed: true},
-		{Title: locales.TableInstalled(), ID: "version", Width: 100, Sortable: true, Fixed: true},
-		{Title: locales.TableLatest(), ID: "latest", Width: 100, Sortable: true, Fixed: true},
+		{Title: locales.TableInstalled(), ID: "version", Width: 100, Fixed: true},
+		{Title: locales.TableLatest(), ID: "latest", Width: 100, Fixed: true},
 		{Title: locales.TableManager(), ID: "manager", Width: 108, Sortable: true, Fixed: true, Align: s.Center},
 	}
 }

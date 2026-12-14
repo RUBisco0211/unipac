@@ -6,6 +6,9 @@ import (
 
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
 	"github.com/RUBisco0211/unipac/source/locales"
+	"github.com/RUBisco0211/unipac/source/views/internal/testui"
+	"github.com/RUBisco0211/unipac/source/views/kit"
+	"github.com/egoist/mygo/ui"
 )
 
 // The row the user opened, as the page holds it.
@@ -104,6 +107,50 @@ func TestDoubleClickOpensTheRow(t *testing.T) {
 	if opened != "ripgrep" {
 		t.Fatalf("a double click opened %q, want ripgrep", opened)
 	}
+}
+
+// Remounting the list after navigating away and returning keeps query filtering
+// and sorting reactive, and version columns are not sortable.
+func TestRemountKeepsFilteringAndSorting(t *testing.T) {
+	l := &View{Data: fixture(), AllowRemove: true}
+	for _, col := range l.columns() {
+		if (col.ID == "version" || col.ID == "latest") && col.Sortable {
+			t.Errorf("column %q is sortable, want non-sortable", col.ID)
+		}
+	}
+	page := ui.NewSignal(0)
+	tt := testui.Render(func() {
+		pal := kit.Use(kit.DefaultWash)
+		ui.DynamicOn(page.Get, func(p int) {
+			if p == 0 {
+				l.Build(pal)
+			} else {
+				ui.Text("other page")
+			}
+		})
+	}, 1100, 620)
+	tt.Frame()
+
+	// Navigate away (disposing the first mount's memos) and return.
+	page.Set(1)
+	tt.Frame()
+	page.Set(0)
+	tt.Frame()
+
+	l.query.Set("ripgrep")
+	tt.Frame()
+	if got := l.rows.Peek(); len(got) != 1 || got[0].Name != "ripgrep" {
+		t.Fatalf("after remount, query filter produced %+v, want only ripgrep", got)
+	}
+
+	l.query.Set("")
+	l.sortOrder.Set(ui.SortOrder{Column: "name", Descending: true})
+	tt.Frame()
+	got := l.rows.Peek()
+	if len(got) < 2 || got[0].Name < got[len(got)-1].Name {
+		t.Fatalf("after remount, descending sort did not reorder rows: %+v", got)
+	}
+	testui.Settle(t, tt)
 }
 
 // A page read for one package never lands on another: the user may open a second

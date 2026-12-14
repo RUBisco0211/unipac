@@ -141,15 +141,25 @@ func NewSidebarShell(o SidebarShellOptions) {
 		return 1
 	}, sidebarMotion)
 
-	// A window painted before its view runs shows its background colour;
-	// the card's face keeps that from flashing another shade.
-	root := ui.ZStack().Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip), s.Background(p.Card))
+	// When the window carries system Vibrancy, let the root stay clear so the
+	// blurred desktop material shows through the translucent wash behind the
+	// sidebar; fall back to the opaque wash otherwise.
+	vibrant := bindVibrancyRoot(o.Vibrancy)
+	root := ui.ZStack().Style(
+		s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip),
+		s.Dynamic(func() s.Attr {
+			if vibrant() {
+				return s.Background(s.Transparent)
+			}
+			return s.Background(p.Card)
+		}),
+	)
 	root.Children(func() {
-		if o.Vibrancy {
+		ui.Show(vibrant, func() {
 			TranslucentBackdrop(o.Wash)
-		} else {
+		}, func() {
 			Backdrop(o.Wash)
-		}
+		})
 		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 			ui.Show(func() bool { return shown.Get() > 0.005 }, func() {
 				ui.Box().Key("sidebar-clip").Style(
@@ -273,11 +283,11 @@ func mainCard(p Palette, o SidebarShellOptions, shown *ui.Animated, toggle func(
 // drags to widen or narrow it, and double clicks to put back. It is four DIPs
 // wide, centred on the seam, and goes with the sidebar it resizes.
 func resizeHandle(p Palette, o SidebarShellOptions) {
-	// The drag's starting point, in the window, while one runs: 0 between
-	// drags.
-	startX := ui.NewSignal[float32](0)
-	startW := ui.NewSignal[float32](0)
 	ui.Show(func() bool { return !o.SidebarHidden.Get() }, func() {
+		// Keep the drag state inside the mounted handle so hiding the sidebar
+		// mid-drag discards any in-flight origin.
+		var dragging bool
+		var startX, startW float32
 		handle := ui.Box().Key("sidebar-resize").Style(
 			s.Position(s.Absolute), s.Width(4), s.Shrink(0),
 			s.Top(TopBar), s.Bottom(CardGap),
@@ -287,24 +297,47 @@ func resizeHandle(p Palette, o SidebarShellOptions) {
 		handle.OnPointer(func(ev ui.PointerEvent) {
 			switch ev.Kind {
 			case ui.PointerPress:
+				if ev.Button != 0 {
+					return
+				}
 				if ev.Clicks >= 2 {
-					startX.Set(0)
+					dragging = false
 					o.Width.Set(SidebarDefault)
 					return
 				}
-				if ev.Button == 0 {
-					startX.Set(ev.Window.X)
-					startW.Set(o.Width.Peek())
-				}
+				dragging = true
+				startX = ev.Window.X
+				startW = o.Width.Peek()
 			case ui.PointerMove:
-				if x := startX.Peek(); x > 0 {
-					o.Width.Set(clamp(startW.Peek()+ev.Window.X-x, SidebarMin, SidebarMax))
+				if dragging {
+					o.Width.Set(clamp(startW+ev.Window.X-startX, SidebarMin, SidebarMax))
 				}
 			case ui.PointerRelease, ui.PointerCancel:
-				startX.Set(0)
+				dragging = false
 			}
 		})
 	})
+}
+
+// bindVibrancyRoot clears the MyGo root element's default background while the
+// window is actually showing system vibrancy, and returns a reactive reader
+// reporting whether vibrancy is active.
+func bindVibrancyRoot(enabled bool) func() bool {
+	if !enabled {
+		return func() bool { return false }
+	}
+	c := ui.Current()
+	if c == nil {
+		return func() bool { return false }
+	}
+	v := c.Vibrancy()
+	c.Root().Style(s.Dynamic(func() s.Attr {
+		if v.Get() {
+			return s.Background(s.Transparent)
+		}
+		return s.Attr{}
+	}))
+	return v.Get
 }
 
 // WindowShellOptions describes a window with no sidebar, as the settings
@@ -367,12 +400,21 @@ func NewWindowShell(o WindowShellOptions) {
 		o.Wash = DefaultWash
 	}
 	p := Use(o.Wash)
-	ui.ZStack().Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip), s.Background(p.Card)).Children(func() {
-		if o.Vibrancy {
+	vibrant := bindVibrancyRoot(o.Vibrancy)
+	ui.ZStack().Style(
+		s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip),
+		s.Dynamic(func() s.Attr {
+			if vibrant() {
+				return s.Background(s.Transparent)
+			}
+			return s.Background(p.Card)
+		}),
+	).Children(func() {
+		ui.Show(vibrant, func() {
 			TranslucentBackdrop(o.Wash)
-		} else {
+		}, func() {
 			Backdrop(o.Wash)
-		}
+		})
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			content := func() {
 				if o.Content != nil {
@@ -469,16 +511,19 @@ type SidebarItemOptions struct {
 // SidebarItem makes one navigation row, as a pill that lifts when chosen.
 func SidebarItem(o SidebarItemOptions) ui.Element {
 	p := o.Palette.resolved()
-	row := ui.Row().Style(
+	var row ui.Element
+	if o.OnClick != nil {
+		row = ui.ButtonBase().Label(o.Label).OnClick(o.OnClick)
+	} else {
+		row = ui.Row()
+	}
+	row.Style(
 		s.Height(RowH), s.Padding(0, 8), s.Gap(8), s.Radius(8), s.Shrink(0),
-		s.Align(s.Center), s.Cursor(s.CursorDefault),
+		s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorDefault),
 		ui.Animate(&ui.Transition{Colors: true, Shadow: true, Animation: ui.Snappy}),
 	)
 	if o.Key != nil {
 		row.Key(o.Key)
-	}
-	if o.OnClick != nil {
-		row.OnClick(o.OnClick)
 	}
 	if o.Active != nil {
 		// Chosen or not, the row's face, edge and the colour of its text

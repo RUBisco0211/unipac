@@ -152,6 +152,8 @@ type Data struct {
 	RefreshingSig      *ui.Signal[bool]
 	BusySig            *ui.Signal[int]
 	ErrorSig           *ui.Signal[string]
+	LoadErrorSig       *ui.Signal[string]
+	RefreshErrorSig    *ui.Signal[string]
 }
 
 // Signals are what a page binds to: the inventory's version, manager list,
@@ -164,6 +166,8 @@ type Signals struct {
 	Refreshing      *ui.Signal[bool]
 	Busy            *ui.Signal[int]
 	Error           *ui.Signal[string]
+	LoadError       *ui.Signal[string]
+	RefreshError    *ui.Signal[string]
 }
 
 // Bind returns the inventory's signals, making them for a Data built as a
@@ -178,6 +182,8 @@ func (d *Data) Bind() Signals {
 		Refreshing:      d.RefreshingSig,
 		Busy:            d.BusySig,
 		Error:           d.ErrorSig,
+		LoadError:       d.LoadErrorSig,
+		RefreshError:    d.RefreshErrorSig,
 	}
 }
 
@@ -199,6 +205,12 @@ func (d *Data) bind() {
 	if d.ErrorSig == nil {
 		d.ErrorSig = ui.NewSignal(d.errorText())
 	}
+	if d.LoadErrorSig == nil {
+		d.LoadErrorSig = ui.NewSignal(errString(d.LoadErr))
+	}
+	if d.RefreshErrorSig == nil {
+		d.RefreshErrorSig = ui.NewSignal(errString(d.RefreshErr))
+	}
 }
 
 // publish makes the signals follow the fields. Every method that changes what
@@ -210,6 +222,15 @@ func (d *Data) publish() {
 	d.RefreshingSig.Set(d.Refreshing)
 	d.BusySig.Set(len(d.Active))
 	d.ErrorSig.Set(d.errorText())
+	d.LoadErrorSig.Set(errString(d.LoadErr))
+	d.RefreshErrorSig.Set(errString(d.RefreshErr))
+}
+
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }
 
 // errorText is the last failure the pages can show, "" when there is none.

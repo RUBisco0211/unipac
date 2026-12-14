@@ -539,7 +539,8 @@ func (u *UI) content(wash string) {
 			u.tasks.ToggleConsole()
 		}
 	})
-	ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0)).Children(func() {
+	pageHost := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))
+	pageHost.Children(func() {
 		ui.DynamicOn(func() Page { return u.page.Get() }, func(page Page) {
 			// The root follows the page, so MyGo reads a switch as this page
 			// leaving and the next arriving, and the arrival rises into place.
@@ -559,9 +560,11 @@ func (u *UI) content(wash string) {
 					u.tasks.Palette = p
 					u.tasks.Build()
 				}
-				u.jobFlight.Draw(root)
 			})
 		})
+		// Keep the flight mounted outside the page switch so navigating to
+		// another page while an icon is in flight does not restart it.
+		u.jobFlight.Draw(pageHost)
 	})
 	u.quitDialog(p)
 }

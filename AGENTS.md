@@ -4,9 +4,9 @@ UniPac is a desktop package manager: one place to inspect and act on packages
 installed by Homebrew, Bun, npm, pip, pipx, Cargo and UV Tool, without learning
 each manager's command line.
 
-The window is native Go, drawn by [MyGo](https://github.com/egoist/mygo) with
-controls from [Onevra](https://github.com/oneo-me/onevra). One binary, no
-webview, no JavaScript.
+The window is native Go, drawn by [MyGo](https://github.com/egoist/mygo) 1.0
+with controls from UniPac's own `source/views/kit` component library. One
+binary, no webview, no JavaScript.
 
 Read [.agents/ARCHITECTURE.md](.agents/ARCHITECTURE.md) before changing code.
 [.agents/PACKAGE_MANAGER_ADAPTERS.md](.agents/PACKAGE_MANAGER_ADAPTERS.md) holds
@@ -40,20 +40,21 @@ Load both before writing or reviewing UI code.
   manager list, label, icon or command in the UI.
 - Views call `App` methods. Never call adapters, the registry or the cache
   directly.
-- Builders run on the UI thread every frame: no I/O, no parsing, no blocking,
-  no background work inside them.
+- View builders (`Build(pal kit.Palette)` or `Build()`) run on the UI thread on
+  mount and update mounted elements through signals, memos, and reactive
+  bindings: no I/O, no parsing, no blocking, no background work inside them.
+  Input signals survive remounts; derived memos and watches must be recreated
+  under the current mounted owner.
 - `views/` is one package per page (`list`, `search`, `settings`, `tasks`) plus
-  the shared packages `inventory` (the `Service` interface and shared state),
-  `parts`, `dock` (a console dock along the bottom edge), `ansi` and `flight`. Pages never
-  import each other or `views` itself; the shell owns the wiring and passes
-  callbacks to a page's exported fields.
-- Elements expire at the end of a build pass. Keep application state and
-  `ui.Handle`, never an element.
-- Prefer Onevra controls. Use MyGo's styled widgets only where Onevra has no
-  equivalent.
-- The settings page is one Onevra `components.Settings` surface. Do not wrap it
-  to animate a category switch, and do not hand-build its sidebar: the element
-  that switches is Onevra's, and the snap stays until it offers the option.
+  the shared packages `kit` (window shells, sidebars, controls, tables, dialogs,
+  toasts, settings surface), `inventory` (the `Service` interface and shared
+  state), `parts`, `dock` (a console dock along the bottom edge), `ansi` and
+  `flight`. Pages never import each other or `views` itself; the shell owns the
+  wiring and passes callbacks to a page's exported fields.
+- Prefer `views/kit` controls. Use MyGo's `ui` primitives directly for layout
+  and where `views/kit` has no equivalent.
+- The settings page is one `kit.Settings` surface: categories, search, and
+  manager overrides live in one catalog rather than a separate managers page.
 - The app updates itself from signed releases. The signing key is made once with
   `go tool mygo keygen` and never regenerated: installed copies accept only
   updates signed with it, so the secret half lives in the repository secret

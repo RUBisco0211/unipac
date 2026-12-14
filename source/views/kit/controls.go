@@ -95,6 +95,7 @@ func Button(o ButtonOptions) ui.Element {
 		raised = false
 		el.Style(
 			s.Padding(0), s.Radius(0), s.Justify(s.Start),
+			s.Shrink(1), s.MinWidth(0),
 			s.Background(s.Transparent), s.TextColor(p.Accent),
 			s.Hover(s.Underline(true)),
 		)
@@ -124,7 +125,10 @@ func Button(o ButtonOptions) ui.Element {
 		if o.Icon != nil {
 			ui.Icon(o.Icon).Style(s.Size(14), s.Shrink(0))
 		}
-		ui.Text(o.Label).Style(s.SingleLine(true))
+		text := ui.Text(o.Label).Style(s.SingleLine(true))
+		if o.Variant == ButtonLink {
+			text.Style(s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+		}
 	})
 	if o.OnClick != nil {
 		el.OnClick(o.OnClick)

@@ -97,6 +97,9 @@ type View struct {
 	// Console is the console's dock: its height, whether it is open and its
 	// drag.
 	Console dock.State
+	// clock ticks once per second while any task is running, independent of
+	// Reduce Motion, so elapsed times stay current in both the table and header.
+	clock *ui.Signal[int]
 
 	OnRetry  func(tasks.Snapshot, flight.Origin)
 	OnCancel func(tasks.Snapshot)
@@ -142,6 +145,9 @@ func (v *View) ensure() {
 	}
 	if v.managersOpen == nil {
 		v.managersOpen = ui.NewSignal(false)
+	}
+	if v.clock == nil {
+		v.clock = ui.NewSignal(0)
 	}
 	// The dock starts folded while no task is chosen: there is no console to
 	// show, and the header alone names what choosing one would put there.
@@ -659,6 +665,29 @@ func (v *View) Build() {
 			v.chosen.Set("")
 		}
 	})
+	v.Console.CanExpand = func() bool {
+		_, ok := v.snapshot(v.chosen.Get())
+		return ok
+	}
+	// Tick the shared duration clock once a second while any task is running.
+	ui.Show(v.working, func() {
+		ctx := ui.Current()
+		if ctx == nil {
+			return
+		}
+		var cancel func()
+		var step func()
+		step = func() {
+			v.clock.Set(v.clock.Peek() + 1)
+			cancel = ctx.After(time.Second, step)
+		}
+		cancel = ctx.After(time.Second, step)
+		ui.OnCleanup(func() {
+			if cancel != nil {
+				cancel()
+			}
+		})
+	})
 	dock.View(&v.Console, v.tablePane, v.dockHeader, v.consoleBody)
 }
 
@@ -713,32 +742,36 @@ func (v *View) operationsMenu() {
 		Open:    v.operationsOpen,
 		Width:   150,
 	})
-	counts, total := v.operationCounts()
 	kit.Popover(trigger, kit.PopoverOptions{Palette: v.Palette, Open: v.operationsOpen}, func(panel ui.Element) {
 		panel.Style(s.Width(200), s.Gap(1))
 		kit.PopoverHeader(v.Palette, locales.TasksOperations())
 
-		options := make(map[tasks.Kind]*ui.Signal[bool], len(taskKinds))
-		all := ui.NewSignal(v.allOperationsSelected())
-		kit.PopoverCheckRow(v.Palette, all, locales.TasksAllOperations()+" ("+strconv.Itoa(total)+")").
-			OnChange(func() {
-				on := all.Peek()
-				for _, kind := range taskKinds {
-					v.opFilter[kind] = on
-					options[kind].Set(on)
-				}
-				v.bumpFilter()
-			})
-		for _, kind := range taskKinds {
-			on := ui.NewSignal(v.opFilter[kind])
-			options[kind] = on
-			kit.PopoverCheckRow(v.Palette, on, parts.Operation(kind)+" ("+strconv.Itoa(counts[kind])+")").
+		ui.Dynamic(func() {
+			v.all.Get()
+			v.query.Get()
+			counts, total := v.operationCounts()
+			options := make(map[tasks.Kind]*ui.Signal[bool], len(taskKinds))
+			all := ui.NewSignal(v.allOperationsSelected())
+			kit.PopoverCheckRow(v.Palette, all, locales.TasksAllOperations()+" ("+strconv.Itoa(total)+")").
 				OnChange(func() {
-					v.opFilter[kind] = on.Peek()
-					all.Set(v.allOperationsSelected())
+					on := all.Peek()
+					for _, kind := range taskKinds {
+						v.opFilter[kind] = on
+						options[kind].Set(on)
+					}
 					v.bumpFilter()
 				})
-		}
+			for _, kind := range taskKinds {
+				on := ui.NewSignal(v.opFilter[kind])
+				options[kind] = on
+				kit.PopoverCheckRow(v.Palette, on, parts.Operation(kind)+" ("+strconv.Itoa(counts[kind])+")").
+					OnChange(func() {
+						v.opFilter[kind] = on.Peek()
+						all.Set(v.allOperationsSelected())
+						v.bumpFilter()
+					})
+			}
+		})
 	})
 }
 
@@ -757,32 +790,36 @@ func (v *View) statusesMenu() {
 		Open:    v.statusesOpen,
 		Width:   160,
 	})
-	counts, total := v.statusCounts()
 	kit.Popover(trigger, kit.PopoverOptions{Palette: v.Palette, Open: v.statusesOpen}, func(panel ui.Element) {
 		panel.Style(s.Width(200), s.Gap(1))
 		kit.PopoverHeader(v.Palette, locales.TasksStatuses())
 
-		options := make(map[tasks.State]*ui.Signal[bool], len(taskStates))
-		all := ui.NewSignal(v.allStatusesSelected())
-		kit.PopoverCheckRow(v.Palette, all, locales.TasksAllStatuses()+" ("+strconv.Itoa(total)+")").
-			OnChange(func() {
-				on := all.Peek()
-				for _, state := range taskStates {
-					v.statusFilter[state] = on
-					options[state].Set(on)
-				}
-				v.bumpFilter()
-			})
-		for _, state := range taskStates {
-			on := ui.NewSignal(v.statusFilter[state])
-			options[state] = on
-			kit.PopoverCheckRow(v.Palette, on, statusLabel(state)+" ("+strconv.Itoa(counts[state])+")").
+		ui.Dynamic(func() {
+			v.all.Get()
+			v.query.Get()
+			counts, total := v.statusCounts()
+			options := make(map[tasks.State]*ui.Signal[bool], len(taskStates))
+			all := ui.NewSignal(v.allStatusesSelected())
+			kit.PopoverCheckRow(v.Palette, all, locales.TasksAllStatuses()+" ("+strconv.Itoa(total)+")").
 				OnChange(func() {
-					v.statusFilter[state] = on.Peek()
-					all.Set(v.allStatusesSelected())
+					on := all.Peek()
+					for _, state := range taskStates {
+						v.statusFilter[state] = on
+						options[state].Set(on)
+					}
 					v.bumpFilter()
 				})
-		}
+			for _, state := range taskStates {
+				on := ui.NewSignal(v.statusFilter[state])
+				options[state] = on
+				kit.PopoverCheckRow(v.Palette, on, statusLabel(state)+" ("+strconv.Itoa(counts[state])+")").
+					OnChange(func() {
+						v.statusFilter[state] = on.Peek()
+						all.Set(v.allStatusesSelected())
+						v.bumpFilter()
+					})
+			}
+		})
 	})
 }
 
@@ -800,47 +837,55 @@ func (v *View) managersMenu() {
 		Open:    v.managersOpen,
 		Width:   160,
 	})
-	options := v.managerOptions()
-	counts, total := v.managerCounts()
 	kit.Popover(trigger, kit.PopoverOptions{Palette: v.Palette, Open: v.managersOpen}, func(panel ui.Element) {
 		panel.Style(s.Width(210), s.Gap(1))
 		kit.PopoverHeader(v.Palette, locales.SearchManagers())
 
-		checked := make(map[string]*ui.Signal[bool], len(options))
-		all := ui.NewSignal(v.managerAll || v.allManagersSelected())
-		kit.PopoverCheckRow(v.Palette, all, locales.PackagesAllManagers()+" ("+strconv.Itoa(total)+")").
-			OnChange(func() {
-				on := all.Peek()
-				v.managerAll = on
-				for _, option := range options {
-					v.managerFilter[option.id] = on
-					checked[option.id].Set(on)
-				}
-				v.bumpFilter()
-			})
-		for _, option := range options {
-			on := ui.NewSignal(v.managerAll || v.managerFilter[option.id])
-			checked[option.id] = on
-			kit.PopoverCheckRow(v.Palette, on, option.name+" ("+strconv.Itoa(counts[option.id])+")").
+		ui.Dynamic(func() {
+			v.all.Get()
+			v.query.Get()
+			options := v.managerOptions()
+			counts, total := v.managerCounts()
+			checked := make(map[string]*ui.Signal[bool], len(options))
+			all := ui.NewSignal(v.managerAll || v.allManagersSelected())
+			kit.PopoverCheckRow(v.Palette, all, locales.PackagesAllManagers()+" ("+strconv.Itoa(total)+")").
 				OnChange(func() {
-					// The choice the user made, before an explicit set rewrites the
-					// signals of every option.
-					value := on.Peek()
-					if v.managerAll {
-						// An explicit set from here on: managers that appear
-						// later start unchecked.
-						v.managerAll = false
-						for _, other := range options {
-							v.managerFilter[other.id] = true
-							checked[other.id].Set(true)
+					on := all.Peek()
+					v.managerAll = on
+					for _, option := range v.managerOptions() {
+						v.managerFilter[option.id] = on
+						if sig := checked[option.id]; sig != nil {
+							sig.Set(on)
 						}
-						on.Set(value)
 					}
-					v.managerFilter[option.id] = value
-					all.Set(v.allManagersSelected())
 					v.bumpFilter()
 				})
-		}
+			for _, option := range options {
+				on := ui.NewSignal(v.managerAll || v.managerFilter[option.id])
+				checked[option.id] = on
+				kit.PopoverCheckRow(v.Palette, on, option.name+" ("+strconv.Itoa(counts[option.id])+")").
+					OnChange(func() {
+						// The choice the user made, before an explicit set rewrites the
+						// signals of every option.
+						value := on.Peek()
+						if v.managerAll {
+							// An explicit set from here on: managers that appear
+							// later start unchecked.
+							v.managerAll = false
+							for _, other := range v.managerOptions() {
+								v.managerFilter[other.id] = true
+								if sig := checked[other.id]; sig != nil {
+									sig.Set(true)
+								}
+							}
+							on.Set(value)
+						}
+						v.managerFilter[option.id] = value
+						all.Set(v.allManagersSelected())
+						v.bumpFilter()
+					})
+			}
+		})
 	})
 }
 
@@ -941,7 +986,7 @@ func (v *View) cell(task tasks.Snapshot, col int) {
 	case 4:
 		v.statusBadge(task.State)
 	case 5:
-		timeCell(task)
+		v.timeCell(task)
 	}
 }
 
@@ -961,14 +1006,21 @@ func clockLabel(at time.Time) string {
 // timeCell is when the task started, and how long it took under it: the two
 // answers a started column is read for. The tooltip has both timestamps in full,
 // down to the second, which the column's compact form drops.
-func timeCell(task tasks.Snapshot) {
+func (v *View) timeCell(task tasks.Snapshot) {
 	if task.StartedAt.IsZero() {
 		ui.Text("—").Style(s.TextColor(s.Palette.TextMuted))
 		return
 	}
 	cell := ui.Column().Style(s.Gap(1)).Children(func() {
 		ui.Text(clockLabel(task.StartedAt)).Style(s.SingleLine(true))
-		ui.Text(tookLabelOrDash(task)).Style(s.SingleLine(true), s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+		if task.State == tasks.StateRunning {
+			ui.Text(func() string {
+				v.clock.Get()
+				return tookLabelOrDash(task)
+			}).Style(s.SingleLine(true), s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+		} else {
+			ui.Text(tookLabelOrDash(task)).Style(s.SingleLine(true), s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+		}
 	})
 	full := task.StartedAt.Format("2006-01-02 15:04:05")
 	if !task.FinishedAt.IsZero() {
@@ -1150,10 +1202,9 @@ func (v *View) headerContent(task tasks.Snapshot) {
 	} else {
 		if took := taskDuration(task); took != "" {
 			if task.State == tasks.StateRunning {
-				// A running task's duration counts on: a second's frames keep it
-				// current without the header being remade.
-				tick := ui.Loop(time.Second, ui.Linear)
-				ui.Text(func() string { tick.Get(); return taskDuration(task) }).Style(
+				// A running task's duration counts on via the shared clock,
+				// independent of Reduce Motion.
+				ui.Text(func() string { v.clock.Get(); return taskDuration(task) }).Style(
 					s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.NoShrink(true),
 				)
 			} else {
