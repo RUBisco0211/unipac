@@ -339,6 +339,7 @@ func (v *View) saveFailed() bool { return v.err.Get() != "" }
 func (v *View) BeginSave() {
 	v.ensure()
 	v.err.Set("")
+	v.managers.beginSave()
 }
 
 // Revert puts the controls back on what the backend last reported, without
@@ -380,6 +381,7 @@ func (v *View) Revert(saved Snapshot) {
 // EndSave installs what the backend now reports and the write's error, if any.
 func (v *View) EndSave(err error, saved Snapshot) {
 	v.ensure()
+	v.managers.saving = false
 	v.managers.detecting.Set(false)
 	v.Revert(saved)
 	if err != nil {

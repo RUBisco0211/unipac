@@ -749,6 +749,7 @@ func (v *View) operationsMenu() {
 		ui.Dynamic(func() {
 			v.all.Get()
 			v.query.Get()
+			v.filter.Get()
 			counts, total := v.operationCounts()
 			options := make(map[tasks.Kind]*ui.Signal[bool], len(taskKinds))
 			all := ui.NewSignal(v.allOperationsSelected())
@@ -797,6 +798,7 @@ func (v *View) statusesMenu() {
 		ui.Dynamic(func() {
 			v.all.Get()
 			v.query.Get()
+			v.filter.Get()
 			counts, total := v.statusCounts()
 			options := make(map[tasks.State]*ui.Signal[bool], len(taskStates))
 			all := ui.NewSignal(v.allStatusesSelected())
@@ -844,6 +846,7 @@ func (v *View) managersMenu() {
 		ui.Dynamic(func() {
 			v.all.Get()
 			v.query.Get()
+			v.filter.Get()
 			options := v.managerOptions()
 			counts, total := v.managerCounts()
 			checked := make(map[string]*ui.Signal[bool], len(options))

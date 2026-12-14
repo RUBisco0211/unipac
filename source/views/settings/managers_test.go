@@ -406,3 +406,48 @@ func TestManagerCategoryCarriesItsMark(t *testing.T) {
 		}
 	}
 }
+
+// Applying a manager path while another write is already in flight queues the
+// path write: the earlier write's completion must neither overwrite the queued
+// path draft nor consume its pending state before the path write runs.
+func TestQueuedManagerPathSurvivesEarlierWriteCompletion(t *testing.T) {
+	s := settingsFixture()
+	var submitted string
+	s.OnSetManagerPath = func(_ string, path string) { submitted = path }
+
+	tt := render(t, s, 1200, 900)
+	choose(t, tt, "Homebrew")
+
+	// Start an unrelated write A.
+	s.BeginSave()
+
+	// While A is in flight, apply path B.
+	row := &s.managers.rows[0]
+	row.draft.Set("/opt/custom/brew")
+	tt.Frame()
+	s.applyPath(row)
+	if submitted != "/opt/custom/brew" {
+		t.Fatalf("submitted = %q, want /opt/custom/brew", submitted)
+	}
+
+	// Write A finishes with the old overrides: B's draft and pending state stay.
+	s.EndSave(nil, Snapshot{})
+	tt.Frame()
+	if got := row.draft.Peek(); got != "/opt/custom/brew" {
+		t.Fatalf("draft after earlier write = %q, want /opt/custom/brew", got)
+	}
+	if !row.pending {
+		t.Fatal("earlier write consumed queued path's pending state")
+	}
+
+	// Now write B runs and fails: its own completion reverts the draft and clears pending.
+	s.BeginSave()
+	s.EndSave(errors.New("not executable"), Snapshot{})
+	tt.Frame()
+	if got := row.draft.Peek(); got != "" {
+		t.Errorf("draft after failed path write = %q, want empty", got)
+	}
+	if row.pending {
+		t.Error("pending state stayed set after path write finished")
+	}
+}

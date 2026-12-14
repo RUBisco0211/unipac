@@ -36,6 +36,9 @@ type managerState struct {
 	// detecting says the running job is a full re-probe, so only that action
 	// reports it as detecting.
 	detecting *ui.Signal[bool]
+	// saving tracks whether a settings write is currently in flight so a path
+	// applied while another write runs stays queued for its own completion.
+	saving bool
 }
 
 // managerRow is one manager's state: the switch the user sees, the path they are
@@ -47,6 +50,7 @@ type managerRow struct {
 	saved     string
 	submitted string
 	pending   bool
+	queued    bool
 	on        *ui.Signal[bool]
 	draft     *ui.Signal[string]
 	// savedPath is the saved executable path as a signal, so that the Apply
@@ -70,10 +74,18 @@ func (m *managerState) sync(data *inventory.Data) {
 	}
 	m.seen = data.ManagersVersion
 
+	type pendingPath struct {
+		submitted string
+		queued    bool
+	}
 	drafts := make(map[string]string, len(m.rows))
+	pendings := make(map[string]pendingPath, len(m.rows))
 	for _, row := range m.rows {
 		if row.draft.Peek() != row.saved {
 			drafts[row.info.ID] = row.draft.Peek()
+		}
+		if row.pending {
+			pendings[row.info.ID] = pendingPath{submitted: row.submitted, queued: row.queued}
 		}
 	}
 	rows := make([]managerRow, 0, len(data.Managers))
@@ -84,6 +96,11 @@ func (m *managerState) sync(data *inventory.Data) {
 			enabled:   !saved.Disabled,
 			saved:     saved.ExecPath,
 			savedPath: ui.NewSignal(saved.ExecPath),
+		}
+		if p, ok := pendings[info.ID]; ok {
+			row.pending = true
+			row.submitted = p.submitted
+			row.queued = p.queued
 		}
 		path := saved.ExecPath
 		if draft, ok := drafts[info.ID]; ok {
@@ -96,6 +113,15 @@ func (m *managerState) sync(data *inventory.Data) {
 	m.rows = rows
 }
 
+// beginSave marks a settings write as in flight and promotes any path applied
+// while an earlier write was running so the upcoming completion owns it.
+func (m *managerState) beginSave() {
+	m.saving = true
+	for i := range m.rows {
+		m.rows[i].queued = false
+	}
+}
+
 // restore installs what the backend kept for every manager after a save: the
 // switch it reports, and the path. A path the user is still typing is theirs to
 // keep — only a field they never touched, or one the backend's own path moved,
@@ -105,12 +131,22 @@ func (m *managerState) restore(data *inventory.Data) {
 		row := &m.rows[i]
 		saved := data.Overrides[row.info.ID]
 		current := row.draft.Peek()
+		// A path applied while another write was already running is still
+		// queued behind it: leave its draft and pending state for its own
+		// completion unless the backend already reflects it.
+		if row.pending && row.queued && saved.ExecPath != row.submitted {
+			row.enabled, row.saved = !saved.Disabled, saved.ExecPath
+			row.on.Set(row.enabled)
+			row.savedPath.Set(saved.ExecPath)
+			continue
+		}
 		// Preserve edits the user typed after clicking Apply: only replace the
 		// draft if it was untouched or still matches what we submitted.
 		if current == row.saved || (row.pending && strings.TrimSpace(current) == row.submitted) {
 			row.draft.Set(saved.ExecPath)
 		}
 		row.pending = false
+		row.queued = false
 		row.submitted = ""
 		row.enabled, row.saved = !saved.Disabled, saved.ExecPath
 		row.on.Set(row.enabled)
@@ -313,6 +349,7 @@ func (v *View) applyPath(row *managerRow) {
 	}
 	row.submitted = path
 	row.pending = true
+	row.queued = v.managers.saving
 	v.OnSetManagerPath(row.info.ID, path)
 }
 

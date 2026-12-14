@@ -1453,10 +1453,10 @@ func (u *UI) saveSettings(rescan bool, fn func() error) {
 		}
 		publish(func() {
 			u.saving = false
-			s.EndSave(err, saved)
 			if err == nil {
 				u.data.SetManagers(managers, overrides)
 			}
+			s.EndSave(err, saved)
 			if rescan {
 				u.Refresh()
 			}

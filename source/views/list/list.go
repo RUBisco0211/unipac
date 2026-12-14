@@ -481,8 +481,9 @@ func (l *View) managerFilter() {
 		Open:    l.managersOpen,
 	})
 	kit.Popover(trigger, kit.PopoverOptions{Palette: pal, Open: l.managersOpen}, func(panel ui.Element) {
-		ui.DynamicOn(l.signals.ManagersVersion.Get, func(int) {
-			counts := l.counts.Peek()
+		ui.Dynamic(func() {
+			l.signals.ManagersVersion.Get()
+			counts := l.counts.Get()
 			enabled := l.enabled.Peek()
 			selected := l.selected.Peek()
 			ui.Column().Style(s.Gap(1), s.MinWidth(190)).Children(func() {
