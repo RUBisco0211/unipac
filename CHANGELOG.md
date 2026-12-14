@@ -5,6 +5,19 @@ GitHub release's notes, which the update window shows, and `mygo build` reads it
 when it publishes an update, so a version without a section cannot be released.
 It is written when the version is cut, and it lists what that version ships.
 
+## 0.5.0 — 2026-12-14
+
+- A redesigned interface across every window, with lower idle CPU and memory use
+  and faster startup.
+- Five selectable window backgrounds in Settings › Appearance — **Amber**,
+  **Mist**, **Sand**, **Slate**, and **Paper** — each with a light and dark
+  palette that selections, focus, and active controls follow, replacing the
+  previous accent color picker.
+- The sidebar can be collapsed and expanded, and Settings includes a search
+  field to filter options across every section.
+- Uninstalling a package and quitting with running tasks confirm with a click
+  rather than holding the button.
+
 ## 0.4.3 — 2026-11-29
 
 - Right-click a package in either list for its page, its name, and the update and
