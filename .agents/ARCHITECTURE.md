@@ -2,19 +2,19 @@
 
 This document describes the architecture of `unipac` and the direction future agents should follow. `unipac` is the primary project. The old Tauri project is no longer a maintained target and should not be modified.
 
-UniPac is a single Go program. MyGo owns the runtime: windows, menus, dialogs, notifications, i18n, and the GPU-drawn `ui` toolkit. Onevra supplies the themed controls and the window shell. There is no webview, no JavaScript, and no IPC boundary between the UI and the backend.
+UniPac is a single Go program. MyGo 1.0 owns the runtime: windows, menus, dialogs, notifications, i18n, and the GPU-drawn retained `ui` toolkit. UniPac's own `views/kit` package supplies the window shells, theme washes, and themed controls (see [UI_KIT.md](UI_KIT.md)). There is no webview, no JavaScript, and no IPC boundary between the UI and the backend.
 
 ## History
 
-The app was rebuilt from Wails v2 + Vue 3 into MyGo native UI + Onevra. Nothing
+The app was rebuilt from Wails v2 + Vue 3 into MyGo native UI. Nothing
 of the old stack remains, and these are the decisions worth not revisiting:
 
 | Area | Now |
 | --- | --- |
-| Shell | `mygo.json`, `mygo.App`, `sidebar.NewShell`; no `wails.json` and no embedded frontend |
-| UI | Go views in `views/`; no Vue, Vite, vue-router, vue-i18n or shadcn-vue |
+| Shell | `mygo.json`, `mygo.App`, `kit.NewSidebarShell`; no `wails.json` and no embedded frontend |
+| UI | Go views in `views/` with `views/kit` controls; no Vue, Vite, vue-router, vue-i18n or shadcn-vue |
 | Boundary | Views call `App` methods directly; there is no generated binding layer |
-| Dialogs | Onevra `Dialog` for the app's own questions, `mygo.Dialog` for native ones; the Wails dialog helper is gone |
+| Dialogs | `kit.Dialog` for the app's own questions, `mygo.Dialog` for native ones; the Wails dialog helper is gone |
 | Go directive | `go 1.27.3` or newer |
 | Module path | `github.com/RUBisco0211/unipac` |
 | SQLite driver | `modernc.org/sqlite`, pure Go, so `CGO_ENABLED=0` builds actually run |
@@ -76,9 +76,10 @@ Exported methods:
 - `About() About`, which is the build and where it keeps its files
 - settings: `ManagerOverrides`, `SetManagerEnabled`, `SetManagerExecPath`,
   `ReloadManagers`, `Language`/`Languages`/`SetLanguage`, `Theme`/`SetTheme`,
+  `Background`/`Backgrounds`/`SetBackground`,
   `Notifications`/`SetNotifications`, `AutoScanOnLaunch`/
   `SetAutoScanOnLaunch`, `LogLevel`/`LogLevels`/`SetLogLevel`, and
-  `HoldToConfirm`/`SetHoldToConfirm`
+  `Proxy`/`SetProxy`
 
 Every action method records a task per package around the adapter call, so its
 command, outcome and console output outlive the call. The batch methods fan out
@@ -301,11 +302,10 @@ replaced silently: it is renamed to `unipac.json.bad-<time>` beside itself, a
 warning names both paths, and the app starts on defaults, so a hand edit that
 broke the JSON can be recovered instead of lost. It
 holds the cache and log settings, `startup.auto_scan` (nil means on, so an older
-file keeps scanning), `hold_to_confirm` (nil means on: a destructive
-confirmation holds rather than clicks), `language` (the tag chosen in Settings,
+file keeps scanning), `language` (the tag chosen in Settings,
 absent or empty to follow the system), `theme` (`light`, `dark`, or absent to
-follow the system), `accent` (a theme color from `config.Accents()`, absent or
-empty for the toolkit's own), `proxy` (the address every command and registry
+follow the system), `background` (a wash preset from `kit.WashIDs()`, absent or
+empty defaults to `"amber"`), `proxy` (the address every command and registry
 request goes through, absent or empty to follow the environment), `notify` (what
 a system notification says: the
 master `enabled`, each finished operation's `success` and `failure`, and whether
@@ -316,8 +316,8 @@ automatically". The previous version snapshotted every `manager.Info` into the
 file; that block is ignored on load and gone after the next save, because the
 paths in it were auto-detected rather than chosen.
 
-`SetManagerEnabled`, `SetManagerExecPath`, `SetAutoScan`, `SetHoldToConfirm`,
-`SetLogLevel`, `SetTheme` and `SetLanguage` write a copy and only replace
+`SetManagerEnabled`, `SetManagerExecPath`, `SetAutoScan`, `SetBackground`,
+`SetLogLevel`, `SetTheme`, `SetProxy` and `SetLanguage` write a copy and only replace
 `Instance` after the file write succeeds, so a failed save leaves the running app
 on the values it started with.
 
@@ -349,25 +349,13 @@ Command helpers are backend-only. Views should request operations through `App` 
 
 ### Shell, Window, and Theme
 
-`sidebar.NewShell` from `github.com/oneo-me/onevra/source/shells/sidebar` provides the main window: a `Left` sidebar, a `Content` area, a `ContentTitle` header area, and toasts, which `ShellOptions.Toasts` places at the bottom right.
+`kit.NewSidebarShell` (paired with `kit.MainWindowOptions`) from `views/kit` provides the main window: a translucent wash backdrop with window `Vibrancy`, a resizable `Sidebar` laid directly over the wash, a floating rounded content card with a `44 DIP` draggable header aligned with the macOS traffic lights, and a bottom-right `kit.ToastViewport`. See [UI_KIT.md](UI_KIT.md) for component and wash details.
 
-- Four sidebar entries map to the four pages: Packages, Outdated, Search, Tasks. Use `components.Sidebar` with `components.SidebarItem` inside `Left`; an entry with a count uses `components.SidebarItemWithSlots`, which puts the badge on the trailing edge after the label. Neither settings nor the package managers are pages: the App section's Settings entry opens a window of its own, and the managers are categories of the settings surface, which is how one search field reaches both the app's settings and every manager's override.
-- Give the window a 1024 × 620 minimum; `sidebar.NewShell` defaults to 820 × 740,
-  which is too narrow for the table. Keep the sidebar between 220 and 320 DIPs so
-  the title bar controls fit and the table columns never overflow. Set `StateKey`
-  so MyGo remembers bounds and maximized state.
-- Pass `Theme: u.theme` (`views/theme.go`), which is `theme.Onevra` with the theme color saved in Settings in place of Onevra's terracotta: the accent, its hover and pressed tints, the text drawn on it, the selection and the focus ring. Both windows take it, and it runs every frame, so a saved color shows as soon as a window draws again — nothing applies it. The color's values are `parts.AccentColor`; `config.Accents()` is the list the choice offers, and an empty or unknown value keeps Onevra's own. Choose light/dark/system with `mygo.Theme.SetSource` before `App.Run` for a saved preference. Components never call `Context.SetTheme`: it repaints the root with the theme's opaque background, which covers the window material behind the sidebar and costs the blur.
-- The app defines no native menus yet. The old `open_settings` Wails event and its
-  `useWailsEvents.ts` listener are gone; settings is its own window, opened by the
-  sidebar entry or Cmd+comma.
-- A question about the app's own state is an Onevra `Dialog` built with the
-  content, so it follows the theme and can ask for a hold; `mygo.Dialog` with the
-  window as `Parent` is for the macOS-only cases, such as a sheet over the window.
-  Every one of them goes through `parts.Dialog`, which blurs the window behind it
-  and centers the panel: Onevra leaves twice as much room below a panel as above
-  it, which read as too high for the app's short questions, so `centerPanel`
-  adds a top margin — a margin of m moves the panel 2m/3, and a quarter of the
-  spare space centers it — using the panel's height from the pass before.
+- Four sidebar entries map to the four pages: Packages, Outdated, Search, Tasks, built with `kit.Sidebar`, `kit.SidebarSection`, and `kit.SidebarItem` (with trailing count badges for Outdated and Tasks). Neither settings nor the package managers are pages: the App section's Settings entry opens a window of its own, and the managers are categories of the settings surface, which is how one search field reaches both the app's settings and every manager's override.
+- Give the window a 1024 × 620 minimum. Keep the sidebar between 200 and 320 DIPs (default 230) so the title bar controls fit and the table columns never overflow. Set `StateKey` so MyGo remembers bounds and maximized state.
+- Colors come from the selected Wash (`kit.Use`, `kit.ThemesFor`) rather than a separate accent setting. Both windows resolve their light/dark `*ui.Theme` and `kit.Palette` from the saved `background` wash (`"amber"` default). Choose light/dark/system with `mygo.Theme.SetSource` before `App.Run` for a saved preference.
+- The app builds its own menu bar (including **Check for Updates…**). Settings is its own window, opened by the sidebar entry or `Cmd+,`.
+- A question about the app's own state is a `kit.Dialog` built with the content, so it follows the wash palette, blurs and darkens the window behind it (`blurredScrim`), and confirms destructive actions with a `kit.DangerButton`; `mygo.Dialog` with the window as `Parent` is for native system dialogs.
 
 ### Views
 
@@ -378,14 +366,15 @@ together, and nothing has to be found across a 900-line file:
 | Package | Holds | Imports |
 | --- | --- | --- |
 | `views` | `UI`, `Page`, `New`, `Run`, the sidebar and title bar, navigation, the settings window, the background jobs, quit handling, task notifications and the main window's toasts (bottom right) | every view package below |
+| `views/kit` | UniPac's custom UI component library: washes & palettes, `SidebarShell` & `WindowShell`, sidebar, controls, `Table`, `List`, `Dialog`, `ToastViewport`, and `Settings` surface | `uiassets/icons`, `ui`, `style`, `glass` |
 | `views/inventory` | `Service` (the interface `App` satisfies), `Data` (the shared package inventory, manager list, refresh and task gate) | `backend/core/manager`, `backend/tasks` |
-| `views/uiassets` | the views' own embedded assets: the colored brand marks the interface shows beside a manager's name, in the settings sidebar and in the tables, one file per manager ID, decoded once and read by name | — |
+| `views/uiassets` | embedded brand marks (`marks/`) decoded once by manager ID, plus `uiassets/icons` (tree-shakable Lucide icons via `gomponents-lucide`, pre-parsed at package init into immutable `*ui.SVG` values) | — |
 | `views/dock` | a console dock along the bottom of a page: a header row that is always there, a body that opens above it, its height is a drag of its top edge, and a double click folds it away | `parts` |
-| `views/parts` | the presentational pieces the pages share: package table columns and cells, badges, the loading bar, placeholders, dividers, row action slots, and task/kind labels | `manager`, `tasks`, `locales` |
-| `views/list` | the installed and outdated page: query and manager filters, sorting, selection, the bulk bar, per-row actions, and the package page a row click opens | `inventory`, `parts`, `flight` |
-| `views/search` | the search page: the query field, the manager selection, results marked with what is already installed or a newer version, install — or, for a manager that lists versions, a dialog choosing one — or update, and the package page a result opens | `inventory`, `parts`, `flight` |
-| `views/settings` | the settings page: one `components.Settings` surface with the app's settings as categories (appearance, language, startup behavior, log level, the task history clear behind its dialog, About) and one category per registered manager, its facts, its path field, the capability badges, the re-probe section action, and the save state machine | `inventory`, `parts` |
-| `views/tasks` | the tasks page: one row per package operation, filters, the retry action, and the console in a `dock` | `inventory`, `parts`, `dock`, `ansi`, `flight` |
+| `views/parts` | the presentational pieces the pages share: package table columns and cells, badges, the loading bar, placeholders, dividers, row action slots, and task/kind labels | `kit`, `manager`, `tasks`, `locales` |
+| `views/list` | the installed and outdated page: query and manager filters, sorting, selection, the bulk bar, per-row actions, and the package page a row click opens | `kit`, `inventory`, `parts`, `flight` |
+| `views/search` | the search page: the query field, the manager selection, results marked with what is already installed or a newer version, install — or, for a manager that lists versions, a dialog choosing one — or update, and the package page a result opens | `kit`, `inventory`, `parts`, `flight` |
+| `views/settings` | the settings page: one `kit.Settings` surface with the app's settings as categories (appearance, wash background, language, startup behavior, log level, proxy, task history clear, About) and one category per registered manager, its facts, its path field, the capability badges, the re-probe section action, and the save state machine | `kit`, `inventory`, `parts` |
+| `views/tasks` | the tasks page: one row per package operation, filters, the retry action, and the console in a `dock` | `kit`, `inventory`, `parts`, `dock`, `ansi`, `flight` |
 | `views/ansi` | SGR parsing for the console: terminal colors, weights and decorations | standard library, `ui` |
 | `views/flight` | the package icon that flies from a pressed control to the tasks button | `locales` |
 | `views/internal/testui` | the fixtures the page tests share: inventory, task list, headless window | `inventory` |
@@ -440,7 +429,7 @@ to read, and brew answers for a formula that is not installed from its own tap
 data — and it has no location row at all, since there is no copy here to show.
 
 While the facts are being read, each field keeps its shape: the summary is a
-`components.Skeleton`, and every value a dim bar where its text will arrive, so the
+`kit.Skeleton`, and every value a dim bar where its text will arrive, so the
 dialog does not jump when the answer does. A row a manager cannot answer is a dash,
 and a read that failed is silent: the shell logs it, and a page that said "not
 found" under every field would read as an error the user has to fix.
@@ -486,9 +475,9 @@ that `parts.ActionSlot` builds, not on the button.
 
 ### Components
 
-Onevra supplies the controls the pages need: `Sidebar` and `SidebarItem`, `Button`, `IconButton`, `HoldToConfirm`, `Text`, `TextBox`, `Checkbox`, `Switch`, `Select`, `Table`, `TableVirtualized`, `Tabs`, `Dialog`, `AlertDialog`, `Tooltip`, `Toasts`, `Progress`, `Badge`, `Avatar`, and `Icon` with `icons/lucide`.
+`views/kit` supplies the controls the pages need: `SidebarShell`, `WindowShell`, `Sidebar`, `SidebarSection`, `SidebarItem`, `Button` variants, `IconButton`, `DropdownButton`, `TextField`, `Checkbox`, `Switch`, `Select`, `Table`, `List`, `Dialog`, `Popover`, `Tooltip`, `ToastViewport`, `Badge`, `Skeleton`, `Divider`, and `Settings`. Icons come from `views/uiassets/icons`. See [UI_KIT.md](UI_KIT.md) for usage and rules.
 
-Use MyGo's `ui` package for layout (`Box`, `Column`, `Row`, `Spacer`, `Grid`, `Overlay`), for text formatting (`ui.Textf`), and for anything Onevra has no equivalent for. Onevra intentionally omits `Divider`, `Meter`, `Form`, `Field`, `Toolbar` and `OutlineTable`; compose dividers from `Box` borders rather than adding a replacement widget.
+Use MyGo's `ui` package for layout (`Box`, `Column`, `Row`, `Spacer`, `Grid`, `Overlay`), text formatting (`ui.Text`, `ui.Textf`), and anything `views/kit` does not wrap.
 
 ### Manager Discovery
 
@@ -517,52 +506,27 @@ builds and gains them on open.
 
 ### Settings Window
 
-Settings live in a second window (`views/settings_window.go`), a `plain.NewShell`
-720 × 600 with a 420 × 400 minimum, titled with the page's name and remembering
-its bounds under `StateKey: "settings"`. `components.Settings` fills it; the
-shell supplies the theme and the drag behaviour, so the page brings only its
-categories.
+Settings live in a second window (`views/settings_window.go`), built with
+`kit.SettingsWindowOptions` and `kit.NewWindowShell` (760 × 600 default,
+560 × 440 minimum, remembering its bounds under `StateKey: "settings"`), painted
+with the active wash backdrop. `kit.Settings` fills it; the shell supplies the
+wash theme and window chrome, so the page brings only its catalog.
 
-The surface runs behind the window's drag strip (`ContentBehindHeader`), so the
-window's controls sit on its navigation column the way the main window's sit on
-its sidebar, and the top of the window is the surface rather than a band of
-background above it. The surface's own heading row, which is where Onevra draws
-a title, is the clearance those controls need. That row's title is a zero-width
-space: the page's name is the window's, and Onevra's `SettingsOptions` has no way
-to hide the title — keep the workaround until it does. Because content runs
-behind the strip, the window tells the page the chrome it draws over it
-(`settings.View.TopInset`), which is what the error line pads itself by.
-
-The window is created the first time the sidebar's Settings entry or Cmd+comma
+The window is created the first time the sidebar's Settings entry or `Cmd+,`
 asks for it, and destroyed when it is closed, rather than created hidden and
 shown. MyGo asks every window to close when the app quits, so a window that hides
 instead of closing has to tell a quit from a click and answer both; closing for
 real leaves the quit path alone. Nothing is lost with the window: MyGo restores
 its bounds, and the surface's own state — the chosen category, the query, a
 path being typed — lives on the page, which the shell keeps for the life of the
-app. A refresh repaints both windows, because the settings window counts the same
-package rows per manager that the lists show.
+app. A refresh updates both windows via shared signals, because the settings
+window counts the same package rows per manager that the lists show.
 
-The settings page is one `components.Settings` surface, from
-`github.com/oneo-me/onevra/source/components`: a category sidebar with a search
-field that reaches every row of every category, one category's content at a time,
-and a narrow layout that swaps the sidebar for a selector and stacks each row.
-Onevra decides that layout; the page supplies the catalog. Do not hand-build a
-sidebar or a search field again — the reason the app has no managers page is that
-this surface searches settings and manager overrides together.
-
-A category switch snaps; it does not play the main window's fade and rise. The
-element that changes identity on a switch is Onevra's: the content column keyed
-on `SettingsState.Category`, inside the surface's own scroll view.
-`SettingsOptions` has no option for a transition there, and MyGo attaches one to
-an element's own builder, so there is no hook that could give it one from here.
-The two ways to fake it are worse than the snap: a keyed box around the whole
-surface rebuilds the category sidebar and the search field on every switch, so
-the fade would cover the navigation too, and `HideSidebar` with a one-category
-catalog means hand-building the sidebar this page must not have. If Onevra ever
-takes a content transition, this page only has to pass it: a field on
-`settings.View` that the shell fills with the transition the main window's pages
-use.
+The settings page is one `kit.Settings` surface: a wash-backed category sidebar
+with a `Cmd+F` search field that reaches every row of every category, one
+category's content at a time inside a floating rounded card. Do not hand-build a
+separate managers page — the reason the app has none is that this surface
+searches settings and manager overrides together.
 
 A place on the About category and a manager's website are links, not addresses
 with a button beside them: the address itself is the control, in the accent color,
@@ -574,11 +538,10 @@ The catalog is two sidebar sections. The first is the app's settings:
 
 - General — the appearance (the system's, or a pinned light or dark one, applied
   with `mygo.Theme.SetSource` before the window opens and again when it changes),
-  the theme color (a dot of each color beside its name, from the list the backend
-  offers),
+  the background wash preset (from `kit.Washes()`, replacing the older accent
+  color setting),
   the language (the app's languages plus System, named in their own language),
-  startup behavior (scanning on launch, and whether a destructive confirmation is
-  a hold or a click), the log level, and the proxy.
+  startup behavior (scanning on launch), the log level, and the proxy.
 - Notifications — the master switch (off silences everything below without
   forgetting it), then Finished operations with a Success and a Failure checkbox
   per operation, then the updates switch. Every switch here is about system
@@ -630,10 +593,8 @@ and the chosen category survives a rescan because it is an ID and not a position
 
 Detecting every manager again is the managers section's `SectionActions` control:
 it is about the managers as a whole, so it sits beside that section's heading
-rather than on every manager's page or in the window's title bar. It is an
-`IconButtonCompact`, which Onevra sizes for a section heading without raising it.
-In the narrow layout it moves beside the category selector, where it is still
-reachable.
+rather than on every manager's page or in the window's title bar. It is a
+compact `kit.IconButton` sized for a section heading without raising it.
 
 Capabilities are badges, one per capability in the adapter guide's order: a check
 in green for what the manager offers and a cross in red for what it does not. That
@@ -687,7 +648,7 @@ window is open, so the guard refuses one when it is not.
 
 ### Tasks Page
 
-The tasks page shows one row per package operation in a `TableVirtualized` with the
+The tasks page shows one row per package operation in a `kit.Table` with the
 same look as the package tables. Clearing the history keeps the queued and running tasks and drops the rest with
 their consoles; the clear is queued like any other store write, so it cannot
 overtake an insert that would put a row back.
@@ -725,7 +686,7 @@ same two-line shape as the package tables, so rows have the same height. A thin
 indeterminate bar sits over the table's top while tasks are queued or running or
 a stored console is loading, like the refresh bar on the package pages; it is
 painted on the table's own box, so it stops where the dock begins. The
-console is a `components.List` with `FollowEnd`, which keeps the newest line in
+console is a `kit.List` with `FollowEnd`, which keeps the newest line in
 view until the user scrolls up, and starts at the end when a different task is
 chosen. The dock's body is one selectable container rather than a selectable
 line: MyGo shares a text selection between the paragraphs of a selectable box,
@@ -839,8 +800,8 @@ the floating header at the very end, where the tasks button covers it.
 `UI.Run` registers both `Window.OnClose` and `App.OnBeforeQuit`. Either one asks
 `App.UnfinishedTasks`; when queued or running tasks remain, it prevents the close
 and opens the window's own quit dialog (`askToQuit` sets `quitOpen` and
-`quitPending` and invalidates). The dialog is an Onevra `Dialog` built with the
-content, so it follows the theme and can ask for a hold, and it names the number
+`quitPending` and signals the dialog open). The dialog is a `kit.Dialog` built with the
+content, so it follows the wash palette, and it names the number
 of unfinished tasks. Keeping running closes it and leaves the tasks alone;
 confirming sets an atomic `quitAccepted`, runs `StopTasks`, and then quits:
 `StopTasks` marks every unfinished task cancelled and cancels its context, so
@@ -850,16 +811,15 @@ record, can be retried, and are not announced by a notification.
 
 ### Table and Actions
 
-`views/parts` replaces `PackagesDataTable.vue` and `packages-columns.ts`. Use `TableVirtualized` so a few thousand rows scroll smoothly; keep rows a fixed height, which rules out variable-height cells. Keep row identity stable across refreshes so selection and scroll position survive an update.
+`views/parts` replaces `PackagesDataTable.vue` and `packages-columns.ts`. Use `kit.Table` (MyGo's virtualized `ui.Table`) so a few thousand rows scroll smoothly; keep rows a fixed height, which rules out variable-height cells. Keep row identity stable across refreshes so selection and scroll position survive an update.
 
-Every table puts `t.Space(2)` of padding either side of itself, and that is its
-only table-level inset: Onevra lays a header cell and a row cell out through one
-call with one padding and offers no per-column inset, so the table's own edge is
-the only place a first cell's padding reaches the header too. Columns whose cells
+Every table puts `12 DIP` of horizontal padding either side of itself, and that is its
+only table-level inset so headers and row cells align cleanly. Columns whose cells
 are one short element — the manager's mark and name, the status badge, the row
 buttons —
 centre their headers, and their cells centre with them; a text column keeps its
-header and rows on the leading edge. Versions and descriptions carry a tooltip,
+header and rows on the leading edge. Every column sets `Fixed: true` so dragging
+a header edge cannot push trailing columns outside the viewport. Versions and descriptions carry a tooltip,
 because the cells are one line and clip.
 
 `parts.LoadingBar` paints its sweep on the element it is given rather than adding
@@ -886,12 +846,8 @@ press point to fly from, and uninstall opens the same dialog and hold.
 
 Action availability is capability-driven, and the result is never a disappearing button: an unsupported action stays visible and disabled, with a tooltip naming the missing capability. A user must be able to tell "this manager cannot search" from "the app is broken".
 
-Uninstall opens a dialog whose confirm is a `HoldToConfirm` gesture, so removing a
-package takes a deliberate press-and-hold after the dialog is open. Batch
-uninstall opens one dialog for every target and confirms them the same way. When
-the user turns holding off in Settings, both this confirm and the quit dialog's
-are plain danger buttons instead, and the list views learn it through their
-`HoldsToConfirm` wiring.
+Uninstall opens a `kit.Dialog` confirmed by a `kit.DangerButton`. Batch
+uninstall opens one dialog for every target and confirms them the same way.
 
 ### Version Selection
 
@@ -902,8 +858,7 @@ filtering them, and a confirm that installs the choice. Every other manager's
 install button starts the task as it always did — the control is absent rather
 than disabled, because the reason is the manager.
 
-It is a `Dialog` and not a `components.Select` because a select keeps its open
-state inside MyGo, and the page has to know when the dialog opens to start the
+It is a `kit.Dialog` and not a `kit.Select` because the page has to know when the dialog opens to start the
 fetch and when it closes to leave the choice alone. The dialog also holds what a
 select cannot: the loading line, the failure line, and the note that the list
 was cut.
@@ -939,7 +894,6 @@ Catalogs live in `locales/` as ARB JSON, enabled by `i18n` in `mygo.json`. `mygo
 - Keys are flat and named by area: `nav_packages`, `packages_empty`, `settings_capabilities`.
 - This replaces `frontend/src/i18n/` and vue-i18n. Locale resolution is MyGo's; `go tool mygo dev -lang zh-Hans` tries a language without changing the saved preference.
 - The Settings language row writes the chosen tag to `unipac.json` and calls `mygo.App.SetLocale`; startup applies the saved tag before the window opens, and an empty tag follows the system.
-- Component-owned strings follow the window language from Onevra's catalog and are overridden with `onevra.<key>` messages.
 - Keep keys and stored values independent of translated text.
 
 ### Background Work
@@ -972,7 +926,7 @@ Startup:
 6. The task store opens, loads its history, and marks leftover unfinished rows
    cancelled.
 7. The registry constructs and preflights all adapters.
-8. `sidebar.NewShell` opens the main window on the Packages view.
+8. `kit.NewSidebarShell` opens the main window on the Packages view.
 9. Cached packages render immediately; a background job refreshes the cache.
 
 Installed packages UI:
@@ -1046,7 +1000,7 @@ question is one a new user answers once, for the disk image. Deltas are why the
 download stays small — a Go binary mostly moves code around, and bsdiff
 describes that in a fraction of the archive.
 
-`main.go` uses `plugins/updater/native`, the update window in native UI, so the
+`main.go` uses `mygo.Use(updater.Plugin)`, the native update window, so the
 app still needs no webview. It checks ten seconds after launch, then once a day,
 and its "Check for Updates…" item sits after About in a menu bar the app builds
 itself: MyGo installs its default menu only when the app sets none, so one item
@@ -1056,7 +1010,7 @@ section of `CHANGELOG.md`, which is why a version without one cannot be released
 The update window is still the plugin's, so its texts come from the plugin's
 translations rather than `locales/`, and its choices live in `updater.json`
 beside `config.json`. What the app owns is in Settings › About: the two
-preferences as Onevra switches, and a button that opens that window now. They
+preferences as `kit.Switch` controls, and a button that opens that window now. They
 read and write `updater.AutomaticChecks`, `AutomaticDownloads` and
 `CheckForUpdates` through `App`, so the page keeps no copy of the state, and
 `updater.OnChange` tells the page when the window changes one of them: two
@@ -1101,15 +1055,15 @@ The disk image stays as the fallback, not the front door.
 9. Cache should remain an implementation detail behind backend methods; views should not know the database schema.
 10. Prefer small `App` methods that map to user workflows, not leaking adapter internals to the UI.
 11. Builders stay pure: no I/O, no blocking, no background work.
-12. Elements expire at the end of a build pass; application state is retained and passed by pointer.
-13. Prefer Onevra controls. Reach for MyGo's styled widgets only where Onevra has no equivalent.
+12. Views mount once under MyGo 1.0's retained engine; state lives in retained signals and derived memos/watches are recreated per mount (see [UI_KIT.md](UI_KIT.md)).
+13. Prefer `views/kit` controls. Reach for MyGo's `ui` primitives for layout and where `views/kit` has no equivalent.
 14. All user-visible text goes through `locales/`; no literals in builders.
 15. Keep `CGO_ENABLED=0` builds working on every platform.
 
 ## Suggested Near-Term Cleanup
 
 - The update window is MyGo's plugin, so its texts come from the plugin's
-  translations rather than `locales/`. Replacing it with Onevra rows over
+  translations rather than `locales/`. Replacing it with `kit` rows over
   `mygo.Updater` — release notes, progress, restart — removes that, and is the
   settled direction; `updater.AvailableVersion` is what such a page reads.
 - The console's width lives in the page's memory: it goes back to 380 on the next
@@ -1127,11 +1081,6 @@ The disk image stays as the fallback, not the front door.
 
 Kept so nobody re-opens them:
 
-- The settings window does not animate a category switch. The element that
-  changes identity is Onevra's content column and `SettingsOptions` has no
-  transition option for it, so its categories keep snapping rather than rebuild
-  the surface or hand-build its navigation to fake the effect; the fix belongs
-  upstream.
 - `manager.ErrorResult` returns `Success: false`.
 - `GetInstalledPackages` pins the loop adapter before appending its collector.
 - `logging.Init` creates its log directory and returns the real `OpenFile`
@@ -1143,8 +1092,7 @@ Kept so nobody re-opens them:
   through the registry's capability checks.
 - The module path is `github.com/RUBisco0211/unipac` on Go 1.27.3.
 - The package tables' first cell and the header above it line up because the
-  padding is on the table's own edge, not in the cell: Onevra lays both out
-  through one call and has no per-column inset.
+  padding is on the table's own edge, not in the cell.
 - A search is capped at 200 per manager and says when it cut one; Homebrew's
   details come in batches of 100 so a single command never carries thousands of
   names.

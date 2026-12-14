@@ -9,6 +9,8 @@ with controls from UniPac's own `source/views/kit` component library. One
 binary, no webview, no JavaScript.
 
 Read [.agents/ARCHITECTURE.md](.agents/ARCHITECTURE.md) before changing code.
+[.agents/UI_KIT.md](.agents/UI_KIT.md) documents the `source/views/kit`
+component library and MyGo 1.0 retained-UI conventions.
 [.agents/PACKAGE_MANAGER_ADAPTERS.md](.agents/PACKAGE_MANAGER_ADAPTERS.md) holds
 adapter capability boundaries and per-manager CLI details.
 
@@ -20,10 +22,8 @@ Near-Term Cleanup" section there.
 
 - `.agents/skills/mygo-maintenance/` — MyGo lifetime, identity, threading and
   testing rules.
-- `.agents/skills/onevra/` — component choice, hidden UI tests, and `mygo.json`
-  packaging.
 
-Load both before writing or reviewing UI code.
+Load it (along with `.agents/UI_KIT.md`) before writing or reviewing UI code.
 
 ## Rules
 

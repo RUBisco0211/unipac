@@ -11,9 +11,8 @@ installed through different package managers, without learning each manager's
 command line. Inspired by
 [Devolutions/UniGetUI](https://github.com/Devolutions/UniGetUI).
 
-The window is native Go, drawn by [MyGo](https://github.com/egoist/mygo) with
-controls from [Onevra](https://github.com/oneo-me/onevra). One binary, no
-webview, no JavaScript.
+The window is native Go, drawn by [MyGo](https://github.com/egoist/mygo). One
+binary, no webview, no JavaScript.
 
 ![screenshot](./assets/screenshot.png)
 
