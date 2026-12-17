@@ -618,6 +618,38 @@ func TestManagerFilterMultiSelect(t *testing.T) {
 	if len(rows) != 1 || rows[0].Manager != "npm" {
 		t.Fatalf("rows after unchecking = %+v", rows)
 	}
+
+	// Unchecking the remaining manager leaves 0 selected rather than snapping back to all.
+	if err := tt.Click("NPM (1)"); err != nil {
+		t.Fatalf("uncheck NPM: %v", err)
+	}
+	tt.Frame()
+	if got := l.selected.Peek(); len(got) != 0 {
+		t.Fatalf("selected after unchecking all individually = %v, want empty", got)
+	}
+	if got := l.rows.Peek(); len(got) != 0 {
+		t.Fatalf("rows after unchecking all individually = %+v, want empty", got)
+	}
+
+	// Toggling the All row unchecks all managers, and clicking it again re-selects all.
+	allRow := locales.PackagesAllManagers() + " (2)"
+	if err := tt.Click(allRow); err != nil {
+		t.Fatalf("check All managers: %v", err)
+	}
+	tt.Frame()
+	if got := len(l.rows.Peek()); got != 2 {
+		t.Fatalf("rows after checking All = %d, want 2", got)
+	}
+	if err := tt.Click(allRow); err != nil {
+		t.Fatalf("uncheck All managers: %v", err)
+	}
+	tt.Frame()
+	if got := l.selected.Peek(); len(got) != 0 {
+		t.Fatalf("selected after unchecking All = %v, want empty", got)
+	}
+	if got := l.rows.Peek(); len(got) != 0 {
+		t.Fatalf("rows after unchecking All = %+v, want empty", got)
+	}
 }
 
 // longList is a list long enough to scroll, with a manager column that sorts into

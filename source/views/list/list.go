@@ -140,7 +140,7 @@ func (l *View) setup(pal kit.Palette) {
 		l.query = ui.NewSignal("")
 		l.sortOrder = ui.NewSignal(ui.SortOrder{Column: "name"})
 		l.chosen = ui.NewSet[string]()
-		l.managers = ui.NewSignalFunc([]string(nil), sameStrings)
+		l.managers = ui.NewSignalFunc([]string(nil), sameManagerFilter)
 		l.managersOpen = ui.NewSignal(false)
 		l.uninstallOpen = ui.NewSignal(false)
 		l.uninstallTarget = ui.NewSignalFunc(manager.Package{}, nil)
@@ -171,6 +171,10 @@ func (l *View) setup(pal kit.Palette) {
 // that setting the same values again wakes nothing.
 func sameStrings(a, b []string) bool { return slices.Equal(a, b) }
 
+func sameManagerFilter(a, b []string) bool {
+	return (a == nil) == (b == nil) && slices.Equal(a, b)
+}
+
 func samePackages(a, b []manager.Package) bool { return slices.Equal(a, b) }
 
 // enabledManagers names the managers UniPac uses, in the inventory's order.
@@ -185,15 +189,18 @@ func (l *View) enabledManagers() []string {
 	return out
 }
 
-// filterSelection is the manager filter as it applies: the managers the user
-// chose that are still enabled, or every enabled manager when none are left —
-// the ones chosen went away, and the page shows what remains rather than an
-// empty table.
+// filterSelection is the manager filter as it applies: nil means every enabled
+// manager, an empty non-nil slice means none selected, and otherwise the chosen
+// managers that are still enabled (resetting to every enabled manager if all
+// chosen ones were turned off).
 func (l *View) filterSelection() []string {
 	enabled := l.enabled.Get()
 	chosen := l.managers.Get()
 	if chosen == nil {
 		return enabled
+	}
+	if len(chosen) == 0 {
+		return nil
 	}
 	kept := make([]string, 0, len(chosen))
 	for _, id := range chosen {
@@ -220,13 +227,16 @@ func (l *View) setManager(id string, on bool) {
 	if on {
 		next = append(next, id)
 	}
+	enabled := l.enabled.Peek()
+	if on && len(enabled) > 0 && len(next) == len(enabled) {
+		l.managers.Set(nil)
+		return
+	}
 	slices.Sort(next)
 	l.managers.Set(next)
 }
 
-// setAllManagers selects every manager or, unchecked, none: a filter of no
-// manager shows the ones that remain, as filterSelection says, so the page is
-// never left with nothing.
+// setAllManagers selects every manager or, unchecked, none of them.
 func (l *View) setAllManagers(on bool) {
 	if on {
 		l.managers.Set(nil)

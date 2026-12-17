@@ -197,9 +197,12 @@ func sidebar(p Palette, o SidebarShellOptions, toggle func()) {
 			kitToggle(p, o.ToggleLabel, toggle)
 		})
 		if o.Sidebar != nil {
-			o.Sidebar()
+			ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+				o.Sidebar()
+			})
+		} else {
+			ui.Spacer()
 		}
-		ui.Spacer()
 		if o.Footer != nil {
 			o.Footer()
 		}
@@ -452,7 +455,7 @@ func NewWindowShell(o WindowShellOptions) {
 // Sidebar lays out navigation rows: the room they keep from the window's
 // edges, and the gap between them.
 func Sidebar(fn func()) ui.Element {
-	return ui.Column().Style(s.Padding(0, 10), s.Gap(2)).Children(fn)
+	return ui.Column().Style(s.Width(s.Fill), s.Padding(0, 10, 8, 10), s.Gap(2)).Children(fn)
 }
 
 // SidebarSectionOptions describes a titled group of navigation rows, with an

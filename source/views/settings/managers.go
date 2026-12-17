@@ -189,18 +189,44 @@ func (v *View) managerCategory(p kit.Palette, row *managerRow) kit.SettingsCateg
 	// own settings. The ID itself is a keyword rather than a title: it is what an
 	// adapter calls itself, and it is worth finding "brew" even though the page
 	// shows the name the backend reported.
+	logo := uiassets.ManagerLogo(info.ID)
+	subtitle := ""
+	if info.Version != "" {
+		subtitle = "v" + strings.TrimPrefix(info.Version, "v")
+	}
 	return kit.SettingsCategory{
 		ID:    "manager:" + info.ID,
 		Label: info.Name,
 		// A colored brand mark rather than a themed glyph: the category is the
 		// manager, and its artwork names it faster than its name does.
-		Image:    uiassets.ManagerLogo(info.ID),
+		Image:    logo,
+		Badge:    func() { managerStatusDot(p, row) },
+		Hero:     func() { settingsHero(p, logo, info.Name, subtitle, false) },
 		Keywords: []string{info.ID, info.Name},
 		Groups: []kit.SettingsGroup{
 			{Title: locales.SettingsManagersConfigure(), Rows: v.managerSettingRows(p, row)},
 			{Title: locales.SettingsManagersInfo(), Rows: v.managerInfoRows(p, row)},
 		},
 	}
+}
+
+// managerStatusDot is a compact non-text indicator at the trailing edge of a
+// manager's sidebar row: a solid green dot when enabled, and a faint hollow
+// ring when disabled or unavailable.
+func managerStatusDot(p kit.Palette, row *managerRow) {
+	ui.Box().Style(
+		s.Size(7), s.Radius(99), s.Shrink(0),
+		s.Dynamic(func() s.Attr {
+			if row.info.Available && row.on.Get() {
+				return s.Background(p.Success)
+			}
+			return s.Of(
+				s.Background(s.Transparent),
+				s.BorderWidth(1.5),
+				s.BorderColor(p.TextFaint),
+			)
+		}),
+	)
 }
 
 // managerSettingRows is what a user can change about one manager: whether UniPac
