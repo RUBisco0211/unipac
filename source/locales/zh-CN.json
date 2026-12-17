@@ -300,5 +300,12 @@
   "settingsStartupScanToggle": "切换启动时扫描开关",
   "packagesMenuOpen": "打开详情",
   "packagesMenuCopyName": "复制名称",
-  "settingsLanguageSystemNamed": "跟随系统（{language}）"
+  "settingsLanguageSystemNamed": "跟随系统（{language}）",
+  "elevationTitle": "需要管理员权限",
+  "elevationMessage": "通过 {manager} {action} {name} 需要管理员权限。点击继续后将弹出系统认证窗口。",
+  "elevationRetryMessage": "通过 {manager} {action} {name} 的管理员认证未通过。点击继续重新弹出系统认证窗口。",
+  "elevationConfirm": "继续",
+  "elevationSystemPrompt": "请输入管理员密码以{action} {name}（{manager}）。",
+  "elevationRememberTouchID": "保存到系统钥匙串，下次使用 Touch ID 验证",
+  "elevationBiometricReason": "通过 {manager} {action} {name}"
 }

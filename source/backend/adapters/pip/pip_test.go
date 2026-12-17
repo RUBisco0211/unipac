@@ -159,6 +159,26 @@ func TestFailedActionKeepsPipsWords(t *testing.T) {
 	}
 }
 
+// Actions disable interactive input in pip and git so credential or confirmation
+// prompts fail fast instead of stalling.
+func TestActionsRunNonInteractively(t *testing.T) {
+	envFile := filepath.Join(t.TempDir(), "env")
+	a, _ := fakeTool(t, `printf 'PIP_NO_INPUT=%s\nGIT_TERMINAL_PROMPT=%s\n' \
+  "$PIP_NO_INPUT" "$GIT_TERMINAL_PROMPT" > '`+envFile+`'`)
+
+	if result, err := a.Install([]manager.Package{{Name: "requests"}}, manager.ActionOptions{}); err != nil || !result.Success {
+		t.Fatalf("install = %+v, %v", result, err)
+	}
+	got, err := os.ReadFile(envFile)
+	if err != nil {
+		t.Fatalf("read env: %v", err)
+	}
+	want := "PIP_NO_INPUT=1\nGIT_TERMINAL_PROMPT=0\n"
+	if string(got) != want {
+		t.Errorf("env = %q, want %q", string(got), want)
+	}
+}
+
 // `pip show` prints one fact per line, may continue a value on indented lines,
 // and its location is where the copy lives.
 func TestParseShow(t *testing.T) {

@@ -214,5 +214,5 @@ func uvToolPackageNames(pkgs []manager.Package) []string {
 }
 
 func uvToolEnv() []string {
-	return []string{"UV_NO_PROGRESS=1"}
+	return []string{"UV_NO_PROGRESS=1", "GIT_TERMINAL_PROMPT=0"}
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
 	"github.com/RUBisco0211/unipac/source/backend/tasks"
+	"github.com/RUBisco0211/unipac/source/backend/util"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -87,6 +88,9 @@ type Service interface {
 	ListTasks() []tasks.Snapshot
 	TaskOutput(id string) tasks.Output
 	SetTaskListener(fn func())
+	// SetElevationHandler registers the handler called when any package action
+	// requests administrator privileges. It is called off the UI thread.
+	SetElevationHandler(fn util.ElevationHandler)
 	UnfinishedTasks() int
 	CancelTask(id string) error
 	StopTasks()

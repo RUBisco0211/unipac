@@ -12,16 +12,19 @@
 package views
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
 	"github.com/RUBisco0211/unipac/source/backend/tasks"
+	"github.com/RUBisco0211/unipac/source/backend/util"
 	"github.com/RUBisco0211/unipac/source/locales"
 	"github.com/RUBisco0211/unipac/source/views/dock"
 	"github.com/RUBisco0211/unipac/source/views/flight"
@@ -131,6 +134,28 @@ type UI struct {
 	// without an event loop behind it.
 	quitApp func()
 
+	// elevationGate serialises administrator-privilege prompts so concurrent
+	// tasks never overwrite each other's dialog.
+	elevationGate  chan struct{}
+	elevOpen       *ui.Signal[bool]
+	elevReq        *ui.Signal[util.ElevationRequest]
+	elevBiometrics *ui.Signal[bool]
+	elevRemember   *ui.Signal[bool]
+	elevMu         sync.Mutex
+	elevAnswer     chan elevationDecision
+	// restoreWindow brings the main window back from minimized/hidden state
+	// before showing an in-app modal dialog; Run installs bringWindowToFront.
+	restoreWindow func()
+	// Platform elevation hooks; Run installs the real util implementations and
+	// tests override them without touching OS prompts or Keychain.
+	promptPassword         func(ctx context.Context, title, message string) (string, error)
+	biometricsAvailable    func() bool
+	authenticateBiometrics func(ctx context.Context, reason string) error
+	hasSavedPassword       func() bool
+	loadSavedPassword      func() (string, error)
+	savePassword           func(password string) error
+	deleteSavedPassword    func() error
+
 	// tasksButton is the header's tasks button, which the flight from a task's
 	// control lands on, and jobFlight carries a package icon there.
 	tasksButton ui.Element
@@ -169,6 +194,11 @@ func New(service inventory.Service) *UI {
 		backDisabled:    ui.NewSignal(true),
 		forwardDisabled: ui.NewSignal(true),
 		quitOpen:        ui.NewSignal(false),
+		elevationGate:   make(chan struct{}, 1),
+		elevOpen:        ui.NewSignal(false),
+		elevReq:         ui.NewSignal(util.ElevationRequest{}),
+		elevBiometrics:  ui.NewSignal(false),
+		elevRemember:    ui.NewSignal(true),
 		toasts:          ui.NewSignal(0),
 	}
 	u.installed = &list.View{
@@ -292,6 +322,17 @@ func (u *UI) Run() {
 			u.announceTaskResults(previous, list)
 			u.knownTasks = taskStates(list)
 		})
+	})
+	u.restoreWindow = func() { bringWindowToFront(win) }
+	u.promptPassword = util.PromptSystemPassword
+	u.biometricsAvailable = util.BiometricsAvailable
+	u.authenticateBiometrics = util.AuthenticateBiometrics
+	u.hasSavedPassword = util.HasSavedElevationPassword
+	u.loadSavedPassword = util.LoadSavedElevationPassword
+	u.savePassword = util.SaveElevationPassword
+	u.deleteSavedPassword = util.DeleteSavedElevationPassword
+	u.svc.SetElevationHandler(func(ctx context.Context, req util.ElevationRequest) (string, error) {
+		return u.handleElevation(win.Update, ctx, req)
 	})
 	u.notifyUpdates = u.systemNotifyUpdates
 	mygo.App.OnNotificationClick(func(id string) {
@@ -567,6 +608,204 @@ func (u *UI) content(wash string) {
 		u.jobFlight.Draw(pageHost)
 	})
 	u.quitDialog(p)
+	u.elevationDialog(p)
+}
+
+type elevationDecision struct {
+	approved bool
+	remember bool
+}
+
+// bringWindowToFront restores the main window when it was minimized or hidden
+// and activates the app so an in-app modal dialog is immediately visible.
+func bringWindowToFront(win *mygo.Window) {
+	if win == nil {
+		return
+	}
+	mygo.App.Show()
+	if win.IsMinimized() {
+		win.Restore()
+	}
+	if !win.IsVisible() {
+		win.Show()
+	}
+	win.Focus()
+}
+
+// elevationDialog explains why a running package action needs administrator
+// permission before handing off to the system password prompt.
+func (u *UI) elevationDialog(p kit.Palette) {
+	if u.elevOpen == nil || u.elevReq == nil {
+		return
+	}
+	// Closing the dialog via backdrop press or Escape sets elevOpen to false;
+	// resolve any waiting elevation request as cancelled so the action unblocks.
+	ui.Watch(u.elevOpen.Get, func(open, _ bool) {
+		if !open {
+			u.resolveElevation(elevationDecision{})
+		}
+	})
+	kit.Dialog(p, u.elevOpen, func(panel ui.Element) {
+		req := u.elevReq.Get()
+		panel.Style(s.Width(440))
+		kit.DialogTitle(p, locales.ElevationTitle())
+		ui.Text(elevationNotice(req)).Style(
+			s.FontSize(13), s.TextColor(p.TextMuted), s.Wrap(true),
+		)
+		if u.elevBiometrics != nil && u.elevRemember != nil && u.elevBiometrics.Get() {
+			kit.Checkbox(p, u.elevRemember, locales.ElevationRememberTouchID())
+		}
+		kit.DialogActions(func() {
+			kit.GhostButton(p, locales.CommonCancel(), func() {
+				u.resolveElevation(elevationDecision{})
+				u.elevOpen.Set(false)
+			})
+			kit.PrimaryButton(p, locales.ElevationConfirm(), func() {
+				remember := u.elevBiometrics != nil && u.elevRemember != nil &&
+					u.elevBiometrics.Peek() && u.elevRemember.Peek()
+				u.resolveElevation(elevationDecision{approved: true, remember: remember})
+				u.elevOpen.Set(false)
+			})
+		})
+	})
+}
+
+func (u *UI) resolveElevation(d elevationDecision) {
+	u.elevMu.Lock()
+	ch := u.elevAnswer
+	u.elevAnswer = nil
+	u.elevMu.Unlock()
+	if ch != nil {
+		select {
+		case ch <- d:
+		default:
+		}
+	}
+}
+
+// handleElevation prefers native Touch ID backed by the OS Keychain when a
+// password was previously saved, and otherwise restores the main window, shows
+// the in-app notice dialog, and hands off to the OS password prompt. Runs off
+// the UI thread.
+func (u *UI) handleElevation(dispatch func(func()), ctx context.Context, req util.ElevationRequest) (string, error) {
+	select {
+	case u.elevationGate <- struct{}{}:
+		defer func() { <-u.elevationGate }()
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+
+	biometricsAvail := u.biometricsAvailable
+	if biometricsAvail == nil {
+		biometricsAvail = util.BiometricsAvailable
+	}
+	authBiometrics := u.authenticateBiometrics
+	if authBiometrics == nil {
+		authBiometrics = util.AuthenticateBiometrics
+	}
+	hasSaved := u.hasSavedPassword
+	if hasSaved == nil {
+		hasSaved = util.HasSavedElevationPassword
+	}
+	loadSaved := u.loadSavedPassword
+	if loadSaved == nil {
+		loadSaved = util.LoadSavedElevationPassword
+	}
+	saveSaved := u.savePassword
+	if saveSaved == nil {
+		saveSaved = util.SaveElevationPassword
+	}
+	deleteSaved := u.deleteSavedPassword
+	if deleteSaved == nil {
+		deleteSaved = util.DeleteSavedElevationPassword
+	}
+
+	// A retry means the previous credential was rejected (for instance, the
+	// user changed their macOS login password). Drop any stale Keychain copy
+	// before asking again.
+	if req.Attempt > 1 {
+		if err := deleteSaved(); err != nil {
+			slog.Warn("views: failed to clear stale elevation password", "error", err)
+		}
+	}
+
+	action := elevationActionLabel(req.Action)
+	canBiometrics := biometricsAvail()
+	if req.Attempt <= 1 && canBiometrics && hasSaved() {
+		reason := locales.ElevationBiometricReason(action, req.Package, req.Manager)
+		if err := authBiometrics(ctx, reason); err == nil {
+			if secret, loadErr := loadSaved(); loadErr == nil {
+				return secret, nil
+			} else {
+				slog.Warn("views: failed to load saved elevation password", "error", loadErr)
+			}
+		} else if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+	}
+
+	ch := make(chan elevationDecision, 1)
+	u.elevMu.Lock()
+	u.elevAnswer = ch
+	u.elevMu.Unlock()
+
+	dispatch(func() {
+		if u.restoreWindow != nil {
+			u.restoreWindow()
+		}
+		u.elevReq.Set(req)
+		if u.elevBiometrics != nil {
+			u.elevBiometrics.Set(canBiometrics)
+		}
+		u.elevOpen.Set(true)
+	})
+
+	var decision elevationDecision
+	select {
+	case decision = <-ch:
+	case <-ctx.Done():
+		u.elevMu.Lock()
+		if u.elevAnswer == ch {
+			u.elevAnswer = nil
+		}
+		u.elevMu.Unlock()
+		dispatch(func() {
+			u.elevOpen.Set(false)
+		})
+		return "", ctx.Err()
+	}
+
+	if !decision.approved {
+		return "", util.ErrElevationCancelled
+	}
+
+	prompt := u.promptPassword
+	if prompt == nil {
+		prompt = util.PromptSystemPassword
+	}
+	msg := locales.ElevationSystemPrompt(action, req.Package, req.Manager)
+	secret, err := prompt(ctx, locales.ElevationTitle(), msg)
+	if err != nil {
+		return "", err
+	}
+	if decision.remember {
+		if saveErr := saveSaved(secret); saveErr != nil {
+			slog.Warn("views: failed to save elevation password to Keychain", "error", saveErr)
+		}
+	}
+	return secret, nil
+}
+
+func elevationNotice(req util.ElevationRequest) string {
+	action := elevationActionLabel(req.Action)
+	if req.Attempt > 1 {
+		return locales.ElevationRetryMessage(action, req.Package, req.Manager)
+	}
+	return locales.ElevationMessage(action, req.Package, req.Manager)
+}
+
+func elevationActionLabel(action string) string {
+	return parts.Operation(tasks.Kind(action))
 }
 
 // quitDialog asks about the tasks a quit would stop, and answers it: keep
@@ -1156,6 +1395,9 @@ func (u *UI) RetryTask(task tasks.Snapshot, at flight.Origin) {
 func (u *UI) askToQuit(pending int) {
 	if u.quitOpen.Peek() {
 		return
+	}
+	if u.restoreWindow != nil {
+		u.restoreWindow()
 	}
 	u.quitPending = pending
 	u.quitOpen.Set(true)

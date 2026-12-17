@@ -151,8 +151,10 @@ func parseCargoSearch(output string, managerID string) []manager.Package {
 }
 
 func (a Adapter) runAction(args []string, successMsg string) (manager.ActionResult, error) {
-	// cargo turns color off for a pipe; the console can render it.
-	res, err := util.Run(a.ctx, a.info.ExecPath, args, []string{"CARGO_TERM_COLOR=always"})
+	// cargo turns color off for a pipe; the console can render it. Disable git
+	// terminal prompts so private or SSH dependencies fail fast instead of hanging.
+	envs := []string{"CARGO_TERM_COLOR=always", "GIT_TERMINAL_PROMPT=0"}
+	res, err := util.Run(a.ctx, a.info.ExecPath, args, envs)
 	if err != nil {
 		msg := util.StripANSI(res.Output())
 		if msg == "" {

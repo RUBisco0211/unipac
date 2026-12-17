@@ -34,9 +34,12 @@ type Event struct {
 // user asked for: a task's console shows that command, not the probes around it.
 func WithoutReporting(ctx context.Context) context.Context {
 	if reporterFrom(ctx) == nil {
-		return ctx
+		if _, hasElev := elevationFrom(ctx); !hasElev {
+			return ctx
+		}
 	}
-	return context.WithValue(ctx, reporterKey{}, Reporter(nil))
+	ctx = context.WithValue(ctx, reporterKey{}, Reporter(nil))
+	return context.WithValue(ctx, elevationKey{}, elevationConfig{})
 }
 
 // Reporter receives a command's events while it runs.

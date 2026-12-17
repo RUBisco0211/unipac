@@ -43,6 +43,13 @@ func Run(ctx context.Context, bin string, args []string, envs []string) (ExecRes
 }
 
 func RunAllowExitCodes(ctx context.Context, bin string, args []string, envs []string, allowedExitCodes ...int) (ExecResult, error) {
+	if elev, ok := elevationFrom(ctx); ok {
+		if srv, err := startAskpass(ctx, elev); err == nil {
+			defer srv.Close()
+			envs = append(append([]string(nil), envs...), "SUDO_ASKPASS="+srv.scriptPath)
+		}
+	}
+
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = environ(envs)
 

@@ -376,5 +376,12 @@
   "settingsStartupScanToggle": "Toggle scanning on launch",
   "packagesMenuOpen": "Open details",
   "packagesMenuCopyName": "Copy name",
-  "settingsLanguageSystemNamed": "Follow system ({language})"
+  "settingsLanguageSystemNamed": "Follow system ({language})",
+  "elevationTitle": "Administrator permission required",
+  "elevationMessage": "{action} {name} via {manager} requires administrator permission. Click Continue to open the system authentication prompt.",
+  "elevationRetryMessage": "Authentication did not succeed for {action} {name} via {manager}. Click Continue to try again.",
+  "elevationConfirm": "Continue",
+  "elevationSystemPrompt": "Enter your administrator password to {action} {name} ({manager}).",
+  "elevationRememberTouchID": "Save to Keychain and use Touch ID next time",
+  "elevationBiometricReason": "{action} {name} via {manager}"
 }

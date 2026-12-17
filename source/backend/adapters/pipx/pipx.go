@@ -147,7 +147,9 @@ func (a Adapter) listVenvs() (map[string]pipxVenv, error) {
 }
 
 func (a Adapter) runAction(args []string, successMsg string) (manager.ActionResult, error) {
-	res, err := util.Run(a.ctx, a.info.ExecPath, args, nil)
+	// pipx delegates installs to pip; disable interactive prompts in pip and git.
+	envs := []string{"PIP_NO_INPUT=1", "GIT_TERMINAL_PROMPT=0"}
+	res, err := util.Run(a.ctx, a.info.ExecPath, args, envs)
 	if err != nil {
 		msg := res.Output()
 		if msg == "" {

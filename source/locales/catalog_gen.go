@@ -2985,3 +2985,87 @@ func SettingsLanguageSystemNamed(language string) string {
 func (msgs Messages) SettingsLanguageSystemNamed(language string) string {
 	return Catalog.Format(msgs.locale, "settingsLanguageSystemNamed", map[string]any{"language": language})
 }
+
+// ElevationTitle says "Administrator permission required"
+// in the language the app shows.
+func ElevationTitle() string {
+	return i18n.Say(func(l string) string { return In(l).ElevationTitle() })
+}
+
+// ElevationTitle says "Administrator permission required"
+// in the language of msgs.
+func (msgs Messages) ElevationTitle() string {
+	return Catalog.Format(msgs.locale, "elevationTitle", nil)
+}
+
+// ElevationMessage says "{action} {name} via {manager} requires administrator permission. Click Continue to open the system authentication pro…"
+// in the language the app shows.
+func ElevationMessage(action string, name string, manager string) string {
+	return i18n.Say(func(l string) string { return In(l).ElevationMessage(action, name, manager) })
+}
+
+// ElevationMessage says "{action} {name} via {manager} requires administrator permission. Click Continue to open the system authentication pro…"
+// in the language of msgs.
+func (msgs Messages) ElevationMessage(action string, name string, manager string) string {
+	return Catalog.Format(msgs.locale, "elevationMessage", map[string]any{"action": action, "name": name, "manager": manager})
+}
+
+// ElevationRetryMessage says "Authentication did not succeed for {action} {name} via {manager}. Click Continue to try again."
+// in the language the app shows.
+func ElevationRetryMessage(action string, name string, manager string) string {
+	return i18n.Say(func(l string) string { return In(l).ElevationRetryMessage(action, name, manager) })
+}
+
+// ElevationRetryMessage says "Authentication did not succeed for {action} {name} via {manager}. Click Continue to try again."
+// in the language of msgs.
+func (msgs Messages) ElevationRetryMessage(action string, name string, manager string) string {
+	return Catalog.Format(msgs.locale, "elevationRetryMessage", map[string]any{"action": action, "name": name, "manager": manager})
+}
+
+// ElevationConfirm says "Continue"
+// in the language the app shows.
+func ElevationConfirm() string {
+	return i18n.Say(func(l string) string { return In(l).ElevationConfirm() })
+}
+
+// ElevationConfirm says "Continue"
+// in the language of msgs.
+func (msgs Messages) ElevationConfirm() string {
+	return Catalog.Format(msgs.locale, "elevationConfirm", nil)
+}
+
+// ElevationSystemPrompt says "Enter your administrator password to {action} {name} ({manager})."
+// in the language the app shows.
+func ElevationSystemPrompt(action string, name string, manager string) string {
+	return i18n.Say(func(l string) string { return In(l).ElevationSystemPrompt(action, name, manager) })
+}
+
+// ElevationSystemPrompt says "Enter your administrator password to {action} {name} ({manager})."
+// in the language of msgs.
+func (msgs Messages) ElevationSystemPrompt(action string, name string, manager string) string {
+	return Catalog.Format(msgs.locale, "elevationSystemPrompt", map[string]any{"action": action, "name": name, "manager": manager})
+}
+
+// ElevationRememberTouchID says "Save to Keychain and use Touch ID next time"
+// in the language the app shows.
+func ElevationRememberTouchID() string {
+	return i18n.Say(func(l string) string { return In(l).ElevationRememberTouchID() })
+}
+
+// ElevationRememberTouchID says "Save to Keychain and use Touch ID next time"
+// in the language of msgs.
+func (msgs Messages) ElevationRememberTouchID() string {
+	return Catalog.Format(msgs.locale, "elevationRememberTouchID", nil)
+}
+
+// ElevationBiometricReason says "{action} {name} via {manager}"
+// in the language the app shows.
+func ElevationBiometricReason(action string, name string, manager string) string {
+	return i18n.Say(func(l string) string { return In(l).ElevationBiometricReason(action, name, manager) })
+}
+
+// ElevationBiometricReason says "{action} {name} via {manager}"
+// in the language of msgs.
+func (msgs Messages) ElevationBiometricReason(action string, name string, manager string) string {
+	return Catalog.Format(msgs.locale, "elevationBiometricReason", map[string]any{"action": action, "name": name, "manager": manager})
+}

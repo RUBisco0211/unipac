@@ -3,6 +3,7 @@ module github.com/RUBisco0211/unipac
 go 1.27.3
 
 require (
+	github.com/ebitengine/purego v0.11.3
 	github.com/eduardolat/gomponents-lucide v1.5.0
 	github.com/egoist/mygo v1.0.0-beta.12
 	github.com/jmoiron/sqlx v1.4.0
@@ -15,7 +16,6 @@ require (
 	github.com/ProtonMail/go-crypto v1.4.1 // indirect
 	github.com/cloudflare/circl v1.6.2 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
-	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/klauspost/compress v1.18.6 // indirect

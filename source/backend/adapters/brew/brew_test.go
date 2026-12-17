@@ -207,3 +207,25 @@ func TestFailedActionKeepsBrewsWords(t *testing.T) {
 		t.Errorf("the message kept its escape sequence: %q", result.Message)
 	}
 }
+
+// Actions disable Homebrew's ask mode and interactive prompts so an install or
+// upgrade never stalls waiting for a y/N answer.
+func TestActionsRunNonInteractively(t *testing.T) {
+	envFile := filepath.Join(t.TempDir(), "env")
+	a, _ := fakeTool(t, `if [ "$1" = "install" ]; then
+printf 'HOMEBREW_NO_ASK=%s\nNONINTERACTIVE=%s\nGIT_TERMINAL_PROMPT=%s\n' \
+  "$HOMEBREW_NO_ASK" "$NONINTERACTIVE" "$GIT_TERMINAL_PROMPT" > '`+envFile+`'
+fi`)
+
+	if result, err := a.Install([]manager.Package{{Name: "mole", Installed: true}}, manager.ActionOptions{}); err != nil || !result.Success {
+		t.Fatalf("install = %+v, %v", result, err)
+	}
+	got, err := os.ReadFile(envFile)
+	if err != nil {
+		t.Fatalf("read env: %v", err)
+	}
+	want := "HOMEBREW_NO_ASK=1\nNONINTERACTIVE=1\nGIT_TERMINAL_PROMPT=0\n"
+	if string(got) != want {
+		t.Errorf("env = %q, want %q", string(got), want)
+	}
+}

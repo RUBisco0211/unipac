@@ -45,6 +45,10 @@ type App struct {
 	// change; see SetUpdateListener.
 	updateMu       sync.Mutex
 	updateListener func(autoCheck, autoDownload bool)
+	// elevationHandler answers privilege-elevation requests from any running
+	// package action; see SetElevationHandler.
+	elevationMu      sync.Mutex
+	elevationHandler util.ElevationHandler
 	// action runs one package's operation. It is nil in the app, which means the
 	// registry's; a test sets it to exercise the batch's scheduling and messages
 	// without a package manager on the machine.
@@ -681,6 +685,28 @@ func (a *App) SetTaskListener(fn func()) {
 	tasks.Default.SetListener(fn)
 }
 
+// SetElevationHandler registers the handler called when any package action
+// requests administrator privileges. It is called off the UI thread.
+func (a *App) SetElevationHandler(fn util.ElevationHandler) {
+	a.elevationMu.Lock()
+	a.elevationHandler = fn
+	a.elevationMu.Unlock()
+}
+
+func (a *App) withElevation(ctx context.Context, kind tasks.Kind, pkg manager.Package) context.Context {
+	a.elevationMu.Lock()
+	handler := a.elevationHandler
+	a.elevationMu.Unlock()
+	if handler == nil {
+		return ctx
+	}
+	return util.WithElevation(ctx, util.ElevationRequest{
+		Action:  string(kind),
+		Package: pkg.Name,
+		Manager: a.managerLabel(pkg.Manager),
+	}, handler)
+}
+
 // TaskOutput returns a task's console lines, including a task from a previous
 // session whose output lives in the store.
 func (a *App) TaskOutput(id string) tasks.Output {
@@ -823,6 +849,7 @@ func (a *App) runPackageBatch(kind tasks.Kind, pkgs []manager.Package, opt manag
 // runAction is the operation one task runs: the registry's, unless the app was
 // given another.
 func (a *App) runAction(ctx context.Context, kind tasks.Kind, pkg manager.Package, opt manager.ActionOptions) (manager.ActionResult, error) {
+	ctx = a.withElevation(ctx, kind, pkg)
 	if a.action != nil {
 		return a.action(ctx, kind, pkg, opt)
 	}
