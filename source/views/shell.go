@@ -137,12 +137,16 @@ type UI struct {
 	// elevationGate serialises administrator-privilege prompts so concurrent
 	// tasks never overwrite each other's dialog.
 	elevationGate  chan struct{}
+	elevSeq        atomic.Uint64
 	elevOpen       *ui.Signal[bool]
 	elevReq        *ui.Signal[util.ElevationRequest]
 	elevBiometrics *ui.Signal[bool]
 	elevRemember   *ui.Signal[bool]
-	elevMu         sync.Mutex
-	elevAnswer     chan elevationDecision
+	// elevActiveID is the request ID currently shown on the UI thread.
+	elevActiveID uint64
+	elevMu       sync.Mutex
+	elevOwnerID  uint64
+	elevAnswer   chan elevationDecision
 	// restoreWindow brings the main window back from minimized/hidden state
 	// before showing an in-app modal dialog; Run installs bringWindowToFront.
 	restoreWindow func()
@@ -639,40 +643,56 @@ func (u *UI) elevationDialog(p kit.Palette) {
 		return
 	}
 	// Closing the dialog via backdrop press or Escape sets elevOpen to false;
-	// resolve any waiting elevation request as cancelled so the action unblocks.
+	// resolve only the request that owns the currently displayed dialog.
 	ui.Watch(u.elevOpen.Get, func(open, _ bool) {
 		if !open {
-			u.resolveElevation(elevationDecision{})
+			u.resolveElevation(u.elevActiveID, elevationDecision{})
 		}
 	})
 	kit.Dialog(p, u.elevOpen, func(panel ui.Element) {
-		req := u.elevReq.Get()
+		req := u.elevReq.Peek()
 		panel.Style(s.Width(440))
 		kit.DialogTitle(p, locales.ElevationTitle())
 		ui.Text(elevationNotice(req)).Style(
 			s.FontSize(13), s.TextColor(p.TextMuted), s.Wrap(true),
 		)
-		if u.elevBiometrics != nil && u.elevRemember != nil && u.elevBiometrics.Get() {
+		if u.elevBiometrics != nil && u.elevRemember != nil && u.elevBiometrics.Peek() {
 			kit.Checkbox(p, u.elevRemember, locales.ElevationRememberTouchID())
 		}
 		kit.DialogActions(func() {
 			kit.GhostButton(p, locales.CommonCancel(), func() {
-				u.resolveElevation(elevationDecision{})
+				ownerID := u.elevActiveID
 				u.elevOpen.Set(false)
+				u.resolveElevation(ownerID, elevationDecision{})
 			})
 			kit.PrimaryButton(p, locales.ElevationConfirm(), func() {
+				ownerID := u.elevActiveID
 				remember := u.elevBiometrics != nil && u.elevRemember != nil &&
 					u.elevBiometrics.Peek() && u.elevRemember.Peek()
-				u.resolveElevation(elevationDecision{approved: true, remember: remember})
 				u.elevOpen.Set(false)
+				u.resolveElevation(ownerID, elevationDecision{approved: true, remember: remember})
 			})
 		})
 	})
 }
 
-func (u *UI) resolveElevation(d elevationDecision) {
+func (u *UI) isElevationOwner(ownerID uint64) bool {
 	u.elevMu.Lock()
+	defer u.elevMu.Unlock()
+	return ownerID != 0 && u.elevOwnerID == ownerID
+}
+
+func (u *UI) resolveElevation(ownerID uint64, d elevationDecision) {
+	if ownerID == 0 {
+		return
+	}
+	u.elevMu.Lock()
+	if u.elevOwnerID != ownerID {
+		u.elevMu.Unlock()
+		return
+	}
 	ch := u.elevAnswer
+	u.elevOwnerID = 0
 	u.elevAnswer = nil
 	u.elevMu.Unlock()
 	if ch != nil {
@@ -720,10 +740,10 @@ func (u *UI) handleElevation(dispatch func(func()), ctx context.Context, req uti
 		deleteSaved = util.DeleteSavedElevationPassword
 	}
 
-	// A retry means the previous credential was rejected (for instance, the
-	// user changed their macOS login password). Drop any stale Keychain copy
-	// before asking again.
-	if req.Attempt > 1 {
+	// Only invalidate a saved Keychain credential when the elevating tool
+	// explicitly rejected the previous password, not on a second unrelated
+	// privileged call inside the same command.
+	if req.Retry {
 		if err := deleteSaved(); err != nil {
 			slog.Warn("views: failed to clear stale elevation password", "error", err)
 		}
@@ -731,7 +751,7 @@ func (u *UI) handleElevation(dispatch func(func()), ctx context.Context, req uti
 
 	action := elevationActionLabel(req.Action)
 	canBiometrics := biometricsAvail()
-	if req.Attempt <= 1 && canBiometrics && hasSaved() {
+	if !req.Retry && canBiometrics && hasSaved() {
 		reason := locales.ElevationBiometricReason(action, req.Package, req.Manager)
 		if err := authBiometrics(ctx, reason); err == nil {
 			if secret, loadErr := loadSaved(); loadErr == nil {
@@ -744,15 +764,21 @@ func (u *UI) handleElevation(dispatch func(func()), ctx context.Context, req uti
 		}
 	}
 
+	reqID := u.elevSeq.Add(1)
 	ch := make(chan elevationDecision, 1)
 	u.elevMu.Lock()
+	u.elevOwnerID = reqID
 	u.elevAnswer = ch
 	u.elevMu.Unlock()
 
 	dispatch(func() {
+		if !u.isElevationOwner(reqID) {
+			return
+		}
 		if u.restoreWindow != nil {
 			u.restoreWindow()
 		}
+		u.elevActiveID = reqID
 		u.elevReq.Set(req)
 		if u.elevBiometrics != nil {
 			u.elevBiometrics.Set(canBiometrics)
@@ -765,12 +791,15 @@ func (u *UI) handleElevation(dispatch func(func()), ctx context.Context, req uti
 	case decision = <-ch:
 	case <-ctx.Done():
 		u.elevMu.Lock()
-		if u.elevAnswer == ch {
+		if u.elevOwnerID == reqID {
+			u.elevOwnerID = 0
 			u.elevAnswer = nil
 		}
 		u.elevMu.Unlock()
 		dispatch(func() {
-			u.elevOpen.Set(false)
+			if u.elevActiveID == reqID {
+				u.elevOpen.Set(false)
+			}
 		})
 		return "", ctx.Err()
 	}
@@ -798,7 +827,7 @@ func (u *UI) handleElevation(dispatch func(func()), ctx context.Context, req uti
 
 func elevationNotice(req util.ElevationRequest) string {
 	action := elevationActionLabel(req.Action)
-	if req.Attempt > 1 {
+	if req.Retry {
 		return locales.ElevationRetryMessage(action, req.Package, req.Manager)
 	}
 	return locales.ElevationMessage(action, req.Package, req.Manager)

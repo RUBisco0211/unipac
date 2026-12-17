@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os/user"
+	"runtime"
 	"sync"
 	"unsafe"
 
@@ -27,13 +28,16 @@ var (
 
 	secInitOnce sync.Once
 	secInitErr  error
+	keychainMu  sync.Mutex
 
-	secAddGenericPassword   func(keychain uintptr, serviceLen uint32, service *byte, accountLen uint32, account *byte, passLen uint32, pass *byte, itemRef *uintptr) int32
-	secFindGenericPassword  func(keychain uintptr, serviceLen uint32, service *byte, accountLen uint32, account *byte, passLen *uint32, passData *unsafe.Pointer, itemRef *uintptr) int32
-	secModifyAttributesData func(itemRef uintptr, attrList uintptr, length uint32, data *byte) int32
-	secItemDelete           func(itemRef uintptr) int32
-	secItemFreeContent      func(attrList uintptr, data unsafe.Pointer) int32
-	cfRelease               func(ref uintptr)
+	secAddGenericPassword        func(keychain uintptr, serviceLen uint32, service *byte, accountLen uint32, account *byte, passLen uint32, pass *byte, itemRef *uintptr) int32
+	secFindGenericPassword       func(keychain uintptr, serviceLen uint32, service *byte, accountLen uint32, account *byte, passLen *uint32, passData *unsafe.Pointer, itemRef *uintptr) int32
+	secModifyAttributesData      func(itemRef uintptr, attrList uintptr, length uint32, data *byte) int32
+	secItemDelete                func(itemRef uintptr) int32
+	secItemFreeContent           func(attrList uintptr, data unsafe.Pointer) int32
+	secGetUserInteractionAllowed func(state *uint8) int32
+	secSetUserInteractionAllowed func(state uint8) int32
+	cfRelease                    func(ref uintptr)
 
 	selAlloc              objc.SEL
 	selInit               objc.SEL
@@ -86,15 +90,42 @@ func initSecurity() error {
 		purego.RegisterLibFunc(&secModifyAttributesData, secLib, "SecKeychainItemModifyAttributesAndData")
 		purego.RegisterLibFunc(&secItemDelete, secLib, "SecKeychainItemDelete")
 		purego.RegisterLibFunc(&secItemFreeContent, secLib, "SecKeychainItemFreeContent")
+		purego.RegisterLibFunc(&secGetUserInteractionAllowed, secLib, "SecKeychainGetUserInteractionAllowed")
+		purego.RegisterLibFunc(&secSetUserInteractionAllowed, secLib, "SecKeychainSetUserInteractionAllowed")
 		purego.RegisterLibFunc(&cfRelease, cfLib, "CFRelease")
 	})
 	return secInitErr
 }
 
 func withAutoreleasePool(fn func()) {
+	// Cocoa autorelease pools are thread-local; pin the goroutine to one OS
+	// thread across creation and drain (LIFO defers drain before unlocking).
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(selAutoreleasePoolNew)
 	defer pool.Send(selDrain)
 	fn()
+}
+
+// withNonInteractiveKeychain runs fn with Keychain user interaction disabled so
+// a locked login Keychain fails fast instead of blocking task cancellation on
+// an uninterruptible system unlock dialog.
+func withNonInteractiveKeychain(fn func() error) error {
+	if err := initSecurity(); err != nil {
+		return err
+	}
+	keychainMu.Lock()
+	defer keychainMu.Unlock()
+
+	var prev uint8 = 1
+	havePrev := secGetUserInteractionAllowed(&prev) == errSecSuccess
+	_ = secSetUserInteractionAllowed(0)
+	if havePrev {
+		defer func() { _ = secSetUserInteractionAllowed(prev) }()
+	} else {
+		defer func() { _ = secSetUserInteractionAllowed(1) }()
+	}
+	return fn()
 }
 
 // BiometricsAvailable reports whether Touch ID (or another macOS biometric
@@ -214,123 +245,125 @@ func bytesPtr(b []byte) *byte {
 }
 
 func hasKeychainPassword(service, account string) bool {
-	if err := initSecurity(); err != nil {
-		return false
-	}
-	svcBytes := []byte(service)
-	accBytes := []byte(account)
-	var itemRef uintptr
-	status := secFindGenericPassword(
-		0,
-		uint32(len(svcBytes)), bytesPtr(svcBytes),
-		uint32(len(accBytes)), bytesPtr(accBytes),
-		nil, nil, &itemRef,
-	)
-	if itemRef != 0 {
-		cfRelease(itemRef)
-	}
-	return status == errSecSuccess
+	var found bool
+	_ = withNonInteractiveKeychain(func() error {
+		svcBytes := []byte(service)
+		accBytes := []byte(account)
+		var itemRef uintptr
+		status := secFindGenericPassword(
+			0,
+			uint32(len(svcBytes)), bytesPtr(svcBytes),
+			uint32(len(accBytes)), bytesPtr(accBytes),
+			nil, nil, &itemRef,
+		)
+		if itemRef != 0 {
+			cfRelease(itemRef)
+		}
+		found = status == errSecSuccess
+		return nil
+	})
+	return found
 }
 
 func loadKeychainPassword(service, account string) (string, error) {
-	if err := initSecurity(); err != nil {
-		return "", err
-	}
-	svcBytes := []byte(service)
-	accBytes := []byte(account)
-	var (
-		passLen  uint32
-		passData unsafe.Pointer
-		itemRef  uintptr
-	)
-	status := secFindGenericPassword(
-		0,
-		uint32(len(svcBytes)), bytesPtr(svcBytes),
-		uint32(len(accBytes)), bytesPtr(accBytes),
-		&passLen, &passData, &itemRef,
-	)
-	if itemRef != 0 {
-		defer cfRelease(itemRef)
-	}
-	if status != errSecSuccess {
-		return "", fmt.Errorf("keychain lookup failed (status %d)", status)
-	}
-	if passData != nil {
-		defer secItemFreeContent(0, passData)
-	}
-	if passLen == 0 || passData == nil {
-		return "", nil
-	}
-	// Copy the C buffer into a Go string before freeing it.
-	raw := unsafe.Slice((*byte)(passData), int(passLen))
-	return string(raw), nil
+	var secret string
+	err := withNonInteractiveKeychain(func() error {
+		svcBytes := []byte(service)
+		accBytes := []byte(account)
+		var (
+			passLen  uint32
+			passData unsafe.Pointer
+			itemRef  uintptr
+		)
+		status := secFindGenericPassword(
+			0,
+			uint32(len(svcBytes)), bytesPtr(svcBytes),
+			uint32(len(accBytes)), bytesPtr(accBytes),
+			&passLen, &passData, &itemRef,
+		)
+		if itemRef != 0 {
+			defer cfRelease(itemRef)
+		}
+		if status != errSecSuccess {
+			return fmt.Errorf("keychain lookup failed (status %d)", status)
+		}
+		if passData != nil {
+			defer secItemFreeContent(0, passData)
+		}
+		if passLen == 0 || passData == nil {
+			return nil
+		}
+		// Copy the C buffer into a Go string before freeing it.
+		raw := unsafe.Slice((*byte)(passData), int(passLen))
+		secret = string(raw)
+		return nil
+	})
+	return secret, err
 }
 
 func saveKeychainPassword(service, account, password string) error {
-	if err := initSecurity(); err != nil {
-		return err
-	}
-	svcBytes := []byte(service)
-	accBytes := []byte(account)
-	passBytes := []byte(password)
+	return withNonInteractiveKeychain(func() error {
+		svcBytes := []byte(service)
+		accBytes := []byte(account)
+		passBytes := []byte(password)
 
-	var itemRef uintptr
-	findStatus := secFindGenericPassword(
-		0,
-		uint32(len(svcBytes)), bytesPtr(svcBytes),
-		uint32(len(accBytes)), bytesPtr(accBytes),
-		nil, nil, &itemRef,
-	)
-	if findStatus == errSecSuccess && itemRef != 0 {
-		defer cfRelease(itemRef)
-		status := secModifyAttributesData(itemRef, 0, uint32(len(passBytes)), bytesPtr(passBytes))
+		var itemRef uintptr
+		findStatus := secFindGenericPassword(
+			0,
+			uint32(len(svcBytes)), bytesPtr(svcBytes),
+			uint32(len(accBytes)), bytesPtr(accBytes),
+			nil, nil, &itemRef,
+		)
+		if findStatus == errSecSuccess && itemRef != 0 {
+			defer cfRelease(itemRef)
+			status := secModifyAttributesData(itemRef, 0, uint32(len(passBytes)), bytesPtr(passBytes))
+			if status != errSecSuccess {
+				return fmt.Errorf("keychain update failed (status %d)", status)
+			}
+			return nil
+		}
+		if itemRef != 0 {
+			cfRelease(itemRef)
+		}
+
+		status := secAddGenericPassword(
+			0,
+			uint32(len(svcBytes)), bytesPtr(svcBytes),
+			uint32(len(accBytes)), bytesPtr(accBytes),
+			uint32(len(passBytes)), bytesPtr(passBytes),
+			nil,
+		)
 		if status != errSecSuccess {
-			return fmt.Errorf("keychain update failed (status %d)", status)
+			return fmt.Errorf("keychain add failed (status %d)", status)
 		}
 		return nil
-	}
-	if itemRef != 0 {
-		cfRelease(itemRef)
-	}
-
-	status := secAddGenericPassword(
-		0,
-		uint32(len(svcBytes)), bytesPtr(svcBytes),
-		uint32(len(accBytes)), bytesPtr(accBytes),
-		uint32(len(passBytes)), bytesPtr(passBytes),
-		nil,
-	)
-	if status != errSecSuccess {
-		return fmt.Errorf("keychain add failed (status %d)", status)
-	}
-	return nil
+	})
 }
 
 func deleteKeychainPassword(service, account string) error {
-	if err := initSecurity(); err != nil {
-		return err
-	}
-	svcBytes := []byte(service)
-	accBytes := []byte(account)
-	var itemRef uintptr
-	status := secFindGenericPassword(
-		0,
-		uint32(len(svcBytes)), bytesPtr(svcBytes),
-		uint32(len(accBytes)), bytesPtr(accBytes),
-		nil, nil, &itemRef,
-	)
-	if status == errSecItemNotFound {
+	return withNonInteractiveKeychain(func() error {
+		svcBytes := []byte(service)
+		accBytes := []byte(account)
+		var itemRef uintptr
+		status := secFindGenericPassword(
+			0,
+			uint32(len(svcBytes)), bytesPtr(svcBytes),
+			uint32(len(accBytes)), bytesPtr(accBytes),
+			nil, nil, &itemRef,
+		)
+		if status == errSecItemNotFound {
+			return nil
+		}
+		if status != errSecSuccess {
+			return fmt.Errorf("keychain lookup for delete failed (status %d)", status)
+		}
+		if itemRef == 0 {
+			return errors.New("keychain returned empty item ref")
+		}
+		defer cfRelease(itemRef)
+		if delStatus := secItemDelete(itemRef); delStatus != errSecSuccess {
+			return fmt.Errorf("keychain delete failed (status %d)", delStatus)
+		}
 		return nil
-	}
-	if status != errSecSuccess {
-		return fmt.Errorf("keychain lookup for delete failed (status %d)", status)
-	}
-	if itemRef == 0 {
-		return errors.New("keychain returned empty item ref")
-	}
-	defer cfRelease(itemRef)
-	if delStatus := secItemDelete(itemRef); delStatus != errSecSuccess {
-		return fmt.Errorf("keychain delete failed (status %d)", delStatus)
-	}
-	return nil
+	})
 }

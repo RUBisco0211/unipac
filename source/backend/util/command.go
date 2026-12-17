@@ -43,11 +43,15 @@ func Run(ctx context.Context, bin string, args []string, envs []string) (ExecRes
 }
 
 func RunAllowExitCodes(ctx context.Context, bin string, args []string, envs []string, allowedExitCodes ...int) (ExecResult, error) {
+	var askpass *askpassServer
 	if elev, ok := elevationFrom(ctx); ok {
-		if srv, err := startAskpass(ctx, elev); err == nil {
-			defer srv.Close()
-			envs = append(append([]string(nil), envs...), "SUDO_ASKPASS="+srv.scriptPath)
+		srv, err := startAskpass(ctx, elev)
+		if err != nil {
+			return ExecResult{}, fmt.Errorf("prepare privilege elevation: %w", err)
 		}
+		defer srv.Close()
+		askpass = srv
+		envs = append(append([]string(nil), envs...), "SUDO_ASKPASS="+srv.scriptPath)
 	}
 
 	cmd := exec.CommandContext(ctx, bin, args...)
@@ -65,6 +69,17 @@ func RunAllowExitCodes(ctx context.Context, bin string, args []string, envs []st
 		so, se := newLineWriter(mu, report), newLineWriter(mu, report)
 		stdoutDst, stderrDst = io.MultiWriter(&stdout, so), io.MultiWriter(&stderr, se)
 		sinks = append(sinks, so, se)
+	}
+	if askpass != nil {
+		// Watch stderr for explicit sudo authentication rejections so a second
+		// unrelated privileged call is not mistaken for a failed password retry.
+		rej := newLineWriter(&sync.Mutex{}, func(ev Event) {
+			if isElevationRejection(ev.Text) {
+				askpass.markRejected()
+			}
+		})
+		stderrDst = io.MultiWriter(stderrDst, rej)
+		sinks = append(sinks, rej)
 	}
 	cmd.Stdout = stdoutDst
 	cmd.Stderr = stderrDst

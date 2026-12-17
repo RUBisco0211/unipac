@@ -40,6 +40,10 @@ type ElevationRequest struct {
 	Manager string
 	Prompt  string
 	Attempt int
+	// Retry is true only when the command explicitly reported an authentication
+	// rejection (e.g. sudo's "Sorry, try again") before this prompt, rather than
+	// on a second unrelated privileged call within the same command.
+	Retry bool
 }
 
 // ElevationHandler answers an elevation request for a running command. It
@@ -100,8 +104,31 @@ type askpassServer struct {
 	dir        string
 	scriptPath string
 	ln         net.Listener
+	cancel     context.CancelFunc
+	mu         sync.Mutex
+	closed     bool
+	conns      map[net.Conn]struct{}
+	rejected   atomic.Bool
 	wg         sync.WaitGroup
 	closeOnce  sync.Once
+}
+
+// markRejected records that the elevating tool explicitly rejected the previous
+// credential (for example, sudo printing "Sorry, try again").
+func (s *askpassServer) markRejected() {
+	s.rejected.Store(true)
+}
+
+func askpassTempBase() string {
+	// Unix domain socket paths on macOS are capped at 104 bytes; fall back to
+	// /tmp when the ambient TMPDIR is long enough to risk exceeding that limit.
+	tmp := os.TempDir()
+	if len(tmp) > 64 {
+		if info, err := os.Stat("/tmp"); err == nil && info.IsDir() {
+			return "/tmp"
+		}
+	}
+	return tmp
 }
 
 func startAskpass(ctx context.Context, cfg elevationConfig) (*askpassServer, error) {
@@ -109,7 +136,7 @@ func startAskpass(ctx context.Context, cfg elevationConfig) (*askpassServer, err
 	if err != nil {
 		return nil, fmt.Errorf("resolve executable for askpass: %w", err)
 	}
-	dir, err := os.MkdirTemp("", "unipac-askpass-*")
+	dir, err := os.MkdirTemp(askpassTempBase(), "unipac-askpass-*")
 	if err != nil {
 		return nil, fmt.Errorf("create askpass dir: %w", err)
 	}
@@ -149,10 +176,13 @@ func startAskpass(ctx context.Context, cfg elevationConfig) (*askpassServer, err
 		return nil, fmt.Errorf("write askpass script: %w", err)
 	}
 
+	srvCtx, srvCancel := context.WithCancel(ctx)
 	srv := &askpassServer{
 		dir:        dir,
 		scriptPath: scriptPath,
 		ln:         ln,
+		cancel:     srvCancel,
+		conns:      make(map[net.Conn]struct{}),
 	}
 	var attempts atomic.Int32
 	srv.wg.Add(1)
@@ -163,13 +193,34 @@ func startAskpass(ctx context.Context, cfg elevationConfig) (*askpassServer, err
 			if err != nil {
 				return
 			}
-			srv.handleConn(ctx, conn, token, cfg, int(attempts.Add(1)))
+			if !srv.trackConn(conn) {
+				_ = conn.Close()
+				return
+			}
+			srv.handleConn(srvCtx, conn, token, cfg, &attempts)
+			srv.untrackConn(conn)
 		}
 	}()
 	return srv, nil
 }
 
-func (s *askpassServer) handleConn(ctx context.Context, conn net.Conn, expectedToken string, cfg elevationConfig, attempt int) {
+func (s *askpassServer) trackConn(conn net.Conn) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return false
+	}
+	s.conns[conn] = struct{}{}
+	return true
+}
+
+func (s *askpassServer) untrackConn(conn net.Conn) {
+	s.mu.Lock()
+	delete(s.conns, conn)
+	s.mu.Unlock()
+}
+
+func (s *askpassServer) handleConn(ctx context.Context, conn net.Conn, expectedToken string, cfg elevationConfig, attempts *atomic.Int32) {
 	defer func() { _ = conn.Close() }()
 
 	line, err := bufio.NewReader(conn).ReadBytes('\n')
@@ -184,7 +235,8 @@ func (s *askpassServer) handleConn(ctx context.Context, conn net.Conn, expectedT
 
 	req := cfg.base
 	req.Prompt = strings.TrimSpace(payload.Prompt)
-	req.Attempt = attempt
+	req.Attempt = int(attempts.Add(1))
+	req.Retry = s.rejected.Swap(false)
 
 	secret, err := cfg.handler(ctx, req)
 	if err != nil {
@@ -206,10 +258,23 @@ func writeAskpassReply(conn net.Conn, reply askpassReply) error {
 
 func (s *askpassServer) Close() {
 	s.closeOnce.Do(func() {
+		s.cancel()
+		s.mu.Lock()
+		s.closed = true
+		for conn := range s.conns {
+			_ = conn.Close()
+		}
+		s.mu.Unlock()
 		_ = s.ln.Close()
 		s.wg.Wait()
 		_ = os.RemoveAll(s.dir)
 	})
+}
+
+func isElevationRejection(line string) bool {
+	lower := strings.ToLower(StripANSI(line))
+	return strings.Contains(lower, "sorry, try again") ||
+		strings.Contains(lower, "incorrect password")
 }
 
 func shellSingleQuote(s string) string {
@@ -228,7 +293,9 @@ func HandleAskpass(args []string) bool {
 	if err != nil {
 		os.Exit(1)
 	}
-	_, _ = fmt.Fprintln(os.Stdout, secret)
+	if _, err := fmt.Fprintln(os.Stdout, secret); err != nil {
+		os.Exit(1)
+	}
 	os.Exit(0)
 	return true
 }

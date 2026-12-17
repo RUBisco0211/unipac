@@ -856,8 +856,8 @@ func TestElevationDialogApproveAndCancel(t *testing.T) {
 		t.Errorf("system prompt = %q, want package and manager names", promptedMsg)
 	}
 
-	// 2. Subsequent elevation with saved password: goes straight through Touch ID
-	// without opening the in-app dialog or the password prompt.
+	// 2. A second privileged call without an explicit rejection (Attempt=2,
+	// Retry=false) still uses Touch ID and does not invalidate the Keychain copy.
 	prompted := false
 	u.promptPassword = func(_ context.Context, _, _ string) (string, error) {
 		prompted = true
@@ -867,23 +867,25 @@ func TestElevationDialogApproveAndCancel(t *testing.T) {
 		Action:  string(tasks.KindInstall),
 		Package: "docker",
 		Manager: "Homebrew",
-		Attempt: 1,
+		Attempt: 2,
+		Retry:   false,
 	})
 	if err != nil || secret != "s3cr3t" {
 		t.Fatalf("biometric elevation = %q, %v, want s3cr3t", secret, err)
 	}
-	if biometrics != 1 || prompted {
-		t.Fatalf("biometrics=%d prompted=%v, want 1 and false", biometrics, prompted)
+	if biometrics != 1 || prompted || deleted != 0 {
+		t.Fatalf("biometrics=%d prompted=%v deleted=%d, want 1, false, 0", biometrics, prompted, deleted)
 	}
 
-	// 3. Retry (Attempt > 1) deletes the stale Keychain password and falls back to
-	// the dialog; cancelling skips the password prompt.
+	// 3. Explicit rejection (Retry=true) deletes the stale Keychain password and
+	// falls back to the dialog; cancelling skips the password prompt.
 	go func() {
 		secret, err := u.handleElevation(dispatch, context.Background(), util.ElevationRequest{
 			Action:  string(tasks.KindUpdate),
 			Package: "docker",
 			Manager: "Homebrew",
 			Attempt: 2,
+			Retry:   true,
 		})
 		resCh <- outcome{secret, err}
 	}()
@@ -905,4 +907,56 @@ func TestElevationDialogApproveAndCancel(t *testing.T) {
 	if prompted {
 		t.Fatal("system password prompt ran after user cancelled the dialog")
 	}
+
+	// 4. A delayed close from a cancelled request A must not cancel request B.
+	u.promptPassword = func(_ context.Context, _, _ string) (string, error) {
+		return "pass-b", nil
+	}
+	ctxA, cancelA := context.WithCancel(context.Background())
+	resA := make(chan outcome, 1)
+	go func() {
+		s, e := u.handleElevation(dispatch, ctxA, util.ElevationRequest{
+			Action:  string(tasks.KindInstall),
+			Package: "pkg-a",
+			Manager: "Homebrew",
+		})
+		resA <- outcome{s, e}
+	}()
+	(<-dispatchCh)() // open A
+	tt.Frame()
+
+	cancelA()
+	gotA := <-resA
+	if !errors.Is(gotA.err, context.Canceled) {
+		t.Fatalf("request A err = %v, want context.Canceled", gotA.err)
+	}
+	closeA := <-dispatchCh // A's delayed close, not yet run on UI thread
+
+	resB := make(chan outcome, 1)
+	go func() {
+		s, e := u.handleElevation(dispatch, context.Background(), util.ElevationRequest{
+			Action:  string(tasks.KindInstall),
+			Package: "pkg-b",
+			Manager: "Homebrew",
+		})
+		resB <- outcome{s, e}
+	}()
+	openB := <-dispatchCh // B acquires gate and queues open
+
+	// Even when A's close runs right before B's open, B must remain live.
+	closeA()
+	tt.Frame()
+	openB()
+	tt.Frame()
+	if err := tt.Click(locales.ElevationConfirm()); err != nil {
+		t.Fatalf("click confirm for B: %v", err)
+	}
+	tt.Frame()
+
+	gotB := <-resB
+	if gotB.err != nil || gotB.secret != "pass-b" {
+		t.Fatalf("request B outcome = %+v, want pass-b", gotB)
+	}
+
+	testui.Settle(t, tt)
 }
