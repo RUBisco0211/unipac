@@ -1,6 +1,6 @@
 //go:build darwin
 
-package util
+package elevation
 
 import (
 	"context"
@@ -154,12 +154,12 @@ func BiometricsAvailable() bool {
 // Cancelling ctx dismisses the sheet via LAContext.invalidate.
 func AuthenticateBiometrics(ctx context.Context, reason string) error {
 	if err := initLocalAuth(); err != nil {
-		return ErrElevationUnsupported
+		return ErrUnsupported
 	}
 	cls := objc.GetClass("LAContext")
 	nsStrCls := objc.GetClass("NSString")
 	if cls == 0 || nsStrCls == 0 {
-		return ErrElevationUnsupported
+		return ErrUnsupported
 	}
 
 	var (
@@ -190,14 +190,14 @@ func AuthenticateBiometrics(ctx context.Context, reason string) error {
 		started = true
 	})
 	if !started {
-		return ErrElevationUnsupported
+		return ErrUnsupported
 	}
 	defer laCtx.Send(selRelease)
 
 	select {
 	case ok := <-resCh:
 		if !ok {
-			return ErrElevationCancelled
+			return ErrCancelled
 		}
 		return nil
 	case <-ctx.Done():
@@ -213,27 +213,27 @@ func currentAccountName() string {
 	return "default"
 }
 
-// HasSavedElevationPassword reports whether a saved administrator password
-// exists in the user's macOS login Keychain without reading its secret bytes.
-func HasSavedElevationPassword() bool {
+// HasSavedPassword reports whether a saved administrator password exists in the
+// user's macOS login Keychain without reading its secret bytes.
+func HasSavedPassword() bool {
 	return hasKeychainPassword(keychainServiceName, currentAccountName())
 }
 
-// LoadSavedElevationPassword reads the saved administrator password from the
-// user's macOS login Keychain. Callers must gate this behind biometric auth.
-func LoadSavedElevationPassword() (string, error) {
+// LoadSavedPassword reads the saved administrator password from the user's
+// macOS login Keychain. Callers must gate this behind biometric auth.
+func LoadSavedPassword() (string, error) {
 	return loadKeychainPassword(keychainServiceName, currentAccountName())
 }
 
-// SaveElevationPassword stores or updates the administrator password in the
-// user's macOS login Keychain.
-func SaveElevationPassword(password string) error {
+// SavePassword stores or updates the administrator password in the user's macOS
+// login Keychain.
+func SavePassword(password string) error {
 	return saveKeychainPassword(keychainServiceName, currentAccountName(), password)
 }
 
-// DeleteSavedElevationPassword removes any saved administrator password from
-// the user's macOS login Keychain.
-func DeleteSavedElevationPassword() error {
+// DeleteSavedPassword removes any saved administrator password from the user's
+// macOS login Keychain.
+func DeleteSavedPassword() error {
 	return deleteKeychainPassword(keychainServiceName, currentAccountName())
 }
 

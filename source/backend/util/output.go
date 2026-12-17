@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/RUBisco0211/unipac/source/backend/elevation"
 )
 
 // EventKind separates the start of a command from a line it prints.
@@ -33,13 +35,11 @@ type Event struct {
 // the calls an adapter makes to find out what to run, not for the command the
 // user asked for: a task's console shows that command, not the probes around it.
 func WithoutReporting(ctx context.Context) context.Context {
-	if reporterFrom(ctx) == nil {
-		if _, hasElev := elevationFrom(ctx); !hasElev {
-			return ctx
-		}
+	if reporterFrom(ctx) == nil && !elevation.Has(ctx) {
+		return ctx
 	}
 	ctx = context.WithValue(ctx, reporterKey{}, Reporter(nil))
-	return context.WithValue(ctx, elevationKey{}, elevationConfig{})
+	return elevation.Clear(ctx)
 }
 
 // Reporter receives a command's events while it runs.

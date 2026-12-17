@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+
+	"github.com/RUBisco0211/unipac/source/backend/elevation"
 )
 
 type ExecResult struct {
@@ -43,13 +45,11 @@ func Run(ctx context.Context, bin string, args []string, envs []string) (ExecRes
 }
 
 func RunAllowExitCodes(ctx context.Context, bin string, args []string, envs []string, allowedExitCodes ...int) (ExecResult, error) {
-	if elev, ok := elevationFrom(ctx); ok {
-		srv, err := startAskpass(ctx, elev)
-		if err != nil {
-			return ExecResult{}, fmt.Errorf("prepare privilege elevation: %w", err)
-		}
+	if srv, err := elevation.StartAskpass(ctx); err != nil {
+		return ExecResult{}, fmt.Errorf("prepare privilege elevation: %w", err)
+	} else if srv != nil {
 		defer srv.Close()
-		envs = append(append([]string(nil), envs...), "SUDO_ASKPASS="+srv.scriptPath)
+		envs = append(append([]string(nil), envs...), "SUDO_ASKPASS="+srv.ScriptPath())
 	}
 
 	cmd := exec.CommandContext(ctx, bin, args...)

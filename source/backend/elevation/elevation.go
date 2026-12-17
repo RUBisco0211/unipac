@@ -1,4 +1,4 @@
-package util
+package elevation
 
 import (
 	"bufio"
@@ -17,24 +17,25 @@ import (
 )
 
 const (
-	askpassFlag      = "--unipac-askpass"
+	// AskpassFlag is the CLI flag passed to the SUDO_ASKPASS helper binary.
+	AskpassFlag      = "--unipac-askpass"
 	askpassTokenEnv  = "UNIPAC_ASKPASS_TOKEN"
 	askpassPromptEnv = "UNIPAC_ASKPASS_PROMPT"
 )
 
-// ErrElevationCancelled reports that the user declined or cancelled an
-// administrator privilege request.
-var ErrElevationCancelled = errors.New("elevation cancelled")
+// ErrCancelled reports that the user declined or cancelled an administrator
+// privilege request.
+var ErrCancelled = errors.New("elevation cancelled")
 
-// ErrElevationUnsupported reports that this platform has no native password
-// prompt for non-interactive sudo elevation.
-var ErrElevationUnsupported = errors.New("elevation prompt not supported on this platform")
+// ErrUnsupported reports that this platform has no native password prompt for
+// non-interactive sudo elevation.
+var ErrUnsupported = errors.New("elevation prompt not supported on this platform")
 
-// ElevationRequest describes a running package action that asked for elevated
+// Request describes a running package action that asked for elevated
 // privileges. It carries only user-facing facts about the task — never
 // manager-specific command details — so the UI handles elevation uniformly for
 // every package manager.
-type ElevationRequest struct {
+type Request struct {
 	Action  string
 	Package string
 	Manager string
@@ -42,23 +43,23 @@ type ElevationRequest struct {
 	Attempt int
 }
 
-// ElevationHandler answers an elevation request for a running command. It
-// returns the password to feed to the elevating tool, or an error (such as
-// ErrElevationCancelled) when the user declines or the context ends.
-type ElevationHandler func(ctx context.Context, req ElevationRequest) (string, error)
+// Handler answers an elevation request for a running command. It returns the
+// password to feed to the elevating tool, or an error (such as ErrCancelled)
+// when the user declines or the context ends.
+type Handler func(ctx context.Context, req Request) (string, error)
 
 type elevationConfig struct {
-	base    ElevationRequest
-	handler ElevationHandler
+	base    Request
+	handler Handler
 }
 
 type elevationKey struct{}
 
-// WithElevation attaches a generic privilege-elevation handler to ctx. Any
-// command executed through Run / RunAllowExitCodes with this context receives a
-// temporary SUDO_ASKPASS helper wired back to handler, without the caller or
+// With attaches a generic privilege-elevation handler to ctx. Any command
+// executed through util.Run / util.RunAllowExitCodes with this context receives
+// a temporary SUDO_ASKPASS helper wired back to handler, without the caller or
 // adapter knowing which tool might invoke sudo.
-func WithElevation(ctx context.Context, req ElevationRequest, handler ElevationHandler) context.Context {
+func With(ctx context.Context, req Request, handler Handler) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -69,6 +70,23 @@ func WithElevation(ctx context.Context, req ElevationRequest, handler ElevationH
 		base:    req,
 		handler: handler,
 	})
+}
+
+// Has reports whether ctx carries an elevation handler.
+func Has(ctx context.Context) bool {
+	_, ok := elevationFrom(ctx)
+	return ok
+}
+
+// Clear removes any elevation handler from ctx.
+func Clear(ctx context.Context) context.Context {
+	if ctx == nil {
+		return context.Background()
+	}
+	if !Has(ctx) {
+		return ctx
+	}
+	return context.WithValue(ctx, elevationKey{}, elevationConfig{})
 }
 
 func elevationFrom(ctx context.Context) (elevationConfig, bool) {
@@ -89,14 +107,40 @@ type askpassReply struct {
 	Secret string `json:"secret,omitempty"`
 }
 
-// askpassExecutable resolves the binary the SUDO_ASKPASS wrapper execs. Tests
-// may override it when exercising the protocol without spawning the test binary.
-var askpassExecutable = os.Executable
+var (
+	askpassExecMu     sync.RWMutex
+	askpassExecutable = os.Executable
+)
 
-// askpassServer exposes a one-command Unix domain socket and a 0700 wrapper
+// SetAskpassExecutable overrides how the SUDO_ASKPASS wrapper resolves the
+// helper binary and returns a function that restores the previous resolver.
+// Passing nil resets to os.Executable. Intended for tests.
+func SetAskpassExecutable(fn func() (string, error)) func() {
+	if fn == nil {
+		fn = os.Executable
+	}
+	askpassExecMu.Lock()
+	prev := askpassExecutable
+	askpassExecutable = fn
+	askpassExecMu.Unlock()
+	return func() {
+		askpassExecMu.Lock()
+		askpassExecutable = prev
+		askpassExecMu.Unlock()
+	}
+}
+
+func resolveAskpassExecutable() (string, error) {
+	askpassExecMu.RLock()
+	fn := askpassExecutable
+	askpassExecMu.RUnlock()
+	return fn()
+}
+
+// AskpassServer exposes a one-command Unix domain socket and a 0700 wrapper
 // script for SUDO_ASKPASS. The helper is created on demand and removed as soon
 // as the command exits.
-type askpassServer struct {
+type AskpassServer struct {
 	dir        string
 	scriptPath string
 	ln         net.Listener
@@ -120,8 +164,23 @@ func askpassTempBase() string {
 	return tmp
 }
 
-func startAskpass(ctx context.Context, cfg elevationConfig) (*askpassServer, error) {
-	exe, err := askpassExecutable()
+// ScriptPath returns the path to the generated SUDO_ASKPASS wrapper script.
+func (s *AskpassServer) ScriptPath() string {
+	return s.scriptPath
+}
+
+// StartAskpass starts a temporary SUDO_ASKPASS server if ctx carries an
+// elevation handler. It returns (nil, nil) when elevation is not configured.
+func StartAskpass(ctx context.Context) (*AskpassServer, error) {
+	cfg, ok := elevationFrom(ctx)
+	if !ok {
+		return nil, nil
+	}
+	return startAskpass(ctx, cfg)
+}
+
+func startAskpass(ctx context.Context, cfg elevationConfig) (*AskpassServer, error) {
+	exe, err := resolveAskpassExecutable()
 	if err != nil {
 		return nil, fmt.Errorf("resolve executable for askpass: %w", err)
 	}
@@ -156,7 +215,7 @@ func startAskpass(ctx context.Context, cfg elevationConfig) (*askpassServer, err
 		askpassTokenEnv, shellSingleQuote(token),
 		askpassPromptEnv,
 		shellSingleQuote(exe),
-		shellSingleQuote(askpassFlag),
+		shellSingleQuote(AskpassFlag),
 		shellSingleQuote(sockPath),
 	)
 	if err := os.WriteFile(scriptPath, []byte(script), 0o700); err != nil {
@@ -166,7 +225,7 @@ func startAskpass(ctx context.Context, cfg elevationConfig) (*askpassServer, err
 	}
 
 	srvCtx, srvCancel := context.WithCancel(ctx)
-	srv := &askpassServer{
+	srv := &AskpassServer{
 		dir:        dir,
 		scriptPath: scriptPath,
 		ln:         ln,
@@ -193,7 +252,7 @@ func startAskpass(ctx context.Context, cfg elevationConfig) (*askpassServer, err
 	return srv, nil
 }
 
-func (s *askpassServer) trackConn(conn net.Conn) bool {
+func (s *AskpassServer) trackConn(conn net.Conn) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -203,13 +262,13 @@ func (s *askpassServer) trackConn(conn net.Conn) bool {
 	return true
 }
 
-func (s *askpassServer) untrackConn(conn net.Conn) {
+func (s *AskpassServer) untrackConn(conn net.Conn) {
 	s.mu.Lock()
 	delete(s.conns, conn)
 	s.mu.Unlock()
 }
 
-func (s *askpassServer) handleConn(ctx context.Context, conn net.Conn, expectedToken string, cfg elevationConfig, attempts *atomic.Int32) {
+func (s *AskpassServer) handleConn(ctx context.Context, conn net.Conn, expectedToken string, cfg elevationConfig, attempts *atomic.Int32) {
 	defer func() { _ = conn.Close() }()
 
 	line, err := bufio.NewReader(conn).ReadBytes('\n')
@@ -244,7 +303,7 @@ func writeAskpassReply(conn net.Conn, reply askpassReply) error {
 	return err
 }
 
-func (s *askpassServer) Close() {
+func (s *AskpassServer) Close() {
 	s.closeOnce.Do(func() {
 		s.cancel()
 		s.mu.Lock()
@@ -268,7 +327,7 @@ func shellSingleQuote(s string) string {
 // before initializing any UI or storage. It returns true if it handled the
 // invocation (and exits the process with status 0 on success or 1 on failure).
 func HandleAskpass(args []string) bool {
-	if len(args) != 2 || args[0] != askpassFlag {
+	if len(args) != 2 || args[0] != AskpassFlag {
 		return false
 	}
 	secret, err := requestAskpass(args[1], os.Getenv(askpassTokenEnv), os.Getenv(askpassPromptEnv))
@@ -310,7 +369,7 @@ func requestAskpass(sockPath, token, prompt string) (string, error) {
 		return "", err
 	}
 	if !reply.OK {
-		return "", ErrElevationCancelled
+		return "", ErrCancelled
 	}
 	return reply.Secret, nil
 }

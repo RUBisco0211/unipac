@@ -23,8 +23,8 @@ import (
 	"time"
 
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
+	"github.com/RUBisco0211/unipac/source/backend/elevation"
 	"github.com/RUBisco0211/unipac/source/backend/tasks"
-	"github.com/RUBisco0211/unipac/source/backend/util"
 	"github.com/RUBisco0211/unipac/source/locales"
 	"github.com/RUBisco0211/unipac/source/views/dock"
 	"github.com/RUBisco0211/unipac/source/views/flight"
@@ -139,7 +139,7 @@ type UI struct {
 	elevationGate  chan struct{}
 	elevSeq        atomic.Uint64
 	elevOpen       *ui.Signal[bool]
-	elevReq        *ui.Signal[util.ElevationRequest]
+	elevReq        *ui.Signal[elevation.Request]
 	elevBiometrics *ui.Signal[bool]
 	elevRemember   *ui.Signal[bool]
 	// elevActiveID is the request ID currently shown on the UI thread.
@@ -150,7 +150,7 @@ type UI struct {
 	// restoreWindow brings the main window back from minimized/hidden state
 	// before showing an in-app modal dialog; Run installs bringWindowToFront.
 	restoreWindow func()
-	// Platform elevation hooks; Run installs the real util implementations and
+	// Platform elevation hooks; Run installs the real elevation implementations and
 	// tests override them without touching OS prompts or Keychain.
 	promptPassword         func(ctx context.Context, title, message string) (string, error)
 	biometricsAvailable    func() bool
@@ -199,7 +199,7 @@ func New(service inventory.Service) *UI {
 		quitOpen:        ui.NewSignal(false),
 		elevationGate:   make(chan struct{}, 1),
 		elevOpen:        ui.NewSignal(false),
-		elevReq:         ui.NewSignal(util.ElevationRequest{}),
+		elevReq:         ui.NewSignal(elevation.Request{}),
 		elevBiometrics:  ui.NewSignal(false),
 		elevRemember:    ui.NewSignal(true),
 		toasts:          ui.NewSignal(0),
@@ -327,13 +327,13 @@ func (u *UI) Run() {
 		})
 	})
 	u.restoreWindow = func() { bringWindowToFront(win) }
-	u.promptPassword = util.PromptSystemPassword
-	u.biometricsAvailable = util.BiometricsAvailable
-	u.authenticateBiometrics = util.AuthenticateBiometrics
-	u.hasSavedPassword = util.HasSavedElevationPassword
-	u.loadSavedPassword = util.LoadSavedElevationPassword
-	u.savePassword = util.SaveElevationPassword
-	u.svc.SetElevationHandler(func(ctx context.Context, req util.ElevationRequest) (string, error) {
+	u.promptPassword = elevation.PromptSystemPassword
+	u.biometricsAvailable = elevation.BiometricsAvailable
+	u.authenticateBiometrics = elevation.AuthenticateBiometrics
+	u.hasSavedPassword = elevation.HasSavedPassword
+	u.loadSavedPassword = elevation.LoadSavedPassword
+	u.savePassword = elevation.SavePassword
+	u.svc.SetElevationHandler(func(ctx context.Context, req elevation.Request) (string, error) {
 		return u.handleElevation(win.Update, ctx, req)
 	})
 	u.notifyUpdates = u.systemNotifyUpdates
@@ -705,7 +705,7 @@ func (u *UI) resolveElevation(ownerID uint64, d elevationDecision) {
 // password was previously saved, and otherwise restores the main window, shows
 // the in-app notice dialog, and hands off to the OS password prompt. Runs off
 // the UI thread.
-func (u *UI) handleElevation(dispatch func(func()), ctx context.Context, req util.ElevationRequest) (string, error) {
+func (u *UI) handleElevation(dispatch func(func()), ctx context.Context, req elevation.Request) (string, error) {
 	select {
 	case u.elevationGate <- struct{}{}:
 		defer func() { <-u.elevationGate }()
@@ -715,23 +715,23 @@ func (u *UI) handleElevation(dispatch func(func()), ctx context.Context, req uti
 
 	biometricsAvail := u.biometricsAvailable
 	if biometricsAvail == nil {
-		biometricsAvail = util.BiometricsAvailable
+		biometricsAvail = elevation.BiometricsAvailable
 	}
 	authBiometrics := u.authenticateBiometrics
 	if authBiometrics == nil {
-		authBiometrics = util.AuthenticateBiometrics
+		authBiometrics = elevation.AuthenticateBiometrics
 	}
 	hasSaved := u.hasSavedPassword
 	if hasSaved == nil {
-		hasSaved = util.HasSavedElevationPassword
+		hasSaved = elevation.HasSavedPassword
 	}
 	loadSaved := u.loadSavedPassword
 	if loadSaved == nil {
-		loadSaved = util.LoadSavedElevationPassword
+		loadSaved = elevation.LoadSavedPassword
 	}
 	saveSaved := u.savePassword
 	if saveSaved == nil {
-		saveSaved = util.SaveElevationPassword
+		saveSaved = elevation.SavePassword
 	}
 
 	action := elevationActionLabel(req.Action)
@@ -795,12 +795,12 @@ func (u *UI) handleElevation(dispatch func(func()), ctx context.Context, req uti
 	}
 
 	if !decision.approved {
-		return "", util.ErrElevationCancelled
+		return "", elevation.ErrCancelled
 	}
 
 	prompt := u.promptPassword
 	if prompt == nil {
-		prompt = util.PromptSystemPassword
+		prompt = elevation.PromptSystemPassword
 	}
 	msg := locales.ElevationSystemPrompt(action, req.Package, req.Manager)
 	secret, err := prompt(ctx, locales.ElevationTitle(), msg)
@@ -815,7 +815,7 @@ func (u *UI) handleElevation(dispatch func(func()), ctx context.Context, req uti
 	return secret, nil
 }
 
-func elevationNotice(req util.ElevationRequest) string {
+func elevationNotice(req elevation.Request) string {
 	action := elevationActionLabel(req.Action)
 	return locales.ElevationMessage(action, req.Package, req.Manager)
 }

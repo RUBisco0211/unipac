@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
+	"github.com/RUBisco0211/unipac/source/backend/elevation"
 	"github.com/RUBisco0211/unipac/source/backend/tasks"
-	"github.com/RUBisco0211/unipac/source/backend/util"
 	"github.com/RUBisco0211/unipac/source/locales"
 	"github.com/RUBisco0211/unipac/source/views/dock"
 	"github.com/RUBisco0211/unipac/source/views/flight"
@@ -49,7 +49,7 @@ func testWindow(t *testing.T) *UI {
 		quitOpen:        ui.NewSignal(false),
 		elevationGate:   make(chan struct{}, 1),
 		elevOpen:        ui.NewSignal(false),
-		elevReq:         ui.NewSignal(util.ElevationRequest{}),
+		elevReq:         ui.NewSignal(elevation.Request{}),
 		elevBiometrics:  ui.NewSignal(false),
 		elevRemember:    ui.NewSignal(true),
 		toasts:          ui.NewSignal(0),
@@ -821,7 +821,7 @@ func TestElevationDialogApproveAndCancel(t *testing.T) {
 	// 1. First-time approve: restores window, shows dialog with Touch ID checkbox,
 	// prompts for password, and saves it to Keychain.
 	go func() {
-		secret, err := u.handleElevation(dispatch, context.Background(), util.ElevationRequest{
+		secret, err := u.handleElevation(dispatch, context.Background(), elevation.Request{
 			Action:  string(tasks.KindInstall),
 			Package: "docker",
 			Manager: "Homebrew",
@@ -861,7 +861,7 @@ func TestElevationDialogApproveAndCancel(t *testing.T) {
 		prompted = true
 		return "should-not-run", nil
 	}
-	secret, err := u.handleElevation(dispatch, context.Background(), util.ElevationRequest{
+	secret, err := u.handleElevation(dispatch, context.Background(), elevation.Request{
 		Action:  string(tasks.KindInstall),
 		Package: "docker",
 		Manager: "Homebrew",
@@ -878,7 +878,7 @@ func TestElevationDialogApproveAndCancel(t *testing.T) {
 	// dialog without deleting the saved Keychain password; cancelling leaves
 	// the saved password intact and skips the OS password prompt.
 	go func() {
-		secret, err := u.handleElevation(dispatch, context.Background(), util.ElevationRequest{
+		secret, err := u.handleElevation(dispatch, context.Background(), elevation.Request{
 			Action:  string(tasks.KindUpdate),
 			Package: "docker",
 			Manager: "Homebrew",
@@ -898,7 +898,7 @@ func TestElevationDialogApproveAndCancel(t *testing.T) {
 	tt.Frame()
 
 	got = <-resCh
-	if !errors.Is(got.err, util.ErrElevationCancelled) {
+	if !errors.Is(got.err, elevation.ErrCancelled) {
 		t.Fatalf("cancel err = %v, want ErrElevationCancelled", got.err)
 	}
 	if prompted {
@@ -913,7 +913,7 @@ func TestElevationDialogApproveAndCancel(t *testing.T) {
 	ctxA, cancelA := context.WithCancel(context.Background())
 	resA := make(chan outcome, 1)
 	go func() {
-		s, e := u.handleElevation(dispatch, ctxA, util.ElevationRequest{
+		s, e := u.handleElevation(dispatch, ctxA, elevation.Request{
 			Action:  string(tasks.KindInstall),
 			Package: "pkg-a",
 			Manager: "Homebrew",
@@ -932,7 +932,7 @@ func TestElevationDialogApproveAndCancel(t *testing.T) {
 
 	resB := make(chan outcome, 1)
 	go func() {
-		s, e := u.handleElevation(dispatch, context.Background(), util.ElevationRequest{
+		s, e := u.handleElevation(dispatch, context.Background(), elevation.Request{
 			Action:  string(tasks.KindInstall),
 			Package: "pkg-b",
 			Manager: "Homebrew",
