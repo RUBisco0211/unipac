@@ -5,6 +5,16 @@ GitHub release's notes, which the update window shows, and `mygo build` reads it
 when it publishes an update, so a version without a section cannot be released.
 It is written when the version is cut, and it lists what that version ships.
 
+## 0.5.1 — 2026-12-17
+
+- Package installs, updates, and removals that require administrator permission
+  now prompt for confirmation and support Touch ID on macOS (backed by your
+  login Keychain), falling back to the system password dialog when needed.
+- Minimized or hidden windows automatically restore and come to the front when
+  a confirmation dialog needs your attention.
+- Package actions now run in non-interactive mode by default so confirmation
+  prompts no longer stall background tasks.
+
 ## 0.5.0 — 2026-12-14
 
 - A redesigned interface across every window, with lower idle CPU and memory use
