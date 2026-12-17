@@ -436,7 +436,16 @@ func (a *Adapter) ListVersions(pkg manager.Package) ([]string, error) {
 }
 
 func (a *Adapter) runAction(args []string, successMsg string) (manager.ActionResult, error) {
-	res, err := util.Run(a.ctx, a.info.ExecPath, args, []string{"HOMEBREW_NO_AUTO_UPDATE=1", "HOMEBREW_COLOR=1"})
+	// Disable auto-update and interactive confirmation prompts (Homebrew 7+
+	// enables ask mode by default; HOMEBREW_NO_ASK is ignored by older versions).
+	envs := []string{
+		"HOMEBREW_NO_AUTO_UPDATE=1",
+		"HOMEBREW_COLOR=1",
+		"HOMEBREW_NO_ASK=1",
+		"NONINTERACTIVE=1",
+		"GIT_TERMINAL_PROMPT=0",
+	}
+	res, err := util.Run(a.ctx, a.info.ExecPath, args, envs)
 	if err != nil {
 		msg := util.StripANSI(res.Output())
 		if msg == "" {

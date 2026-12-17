@@ -1,12 +1,16 @@
 package views
 
 import (
+	"context"
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
 	"github.com/RUBisco0211/unipac/source/backend/tasks"
+	"github.com/RUBisco0211/unipac/source/backend/util"
 	"github.com/RUBisco0211/unipac/source/locales"
 	"github.com/RUBisco0211/unipac/source/views/dock"
 	"github.com/RUBisco0211/unipac/source/views/flight"
@@ -43,6 +47,11 @@ func testWindow(t *testing.T) *UI {
 		forwardDisabled: ui.NewSignal(true),
 		sideWidth:       ui.NewSignal[float32](kit.SidebarDefault),
 		quitOpen:        ui.NewSignal(false),
+		elevationGate:   make(chan struct{}, 1),
+		elevOpen:        ui.NewSignal(false),
+		elevReq:         ui.NewSignal(util.ElevationRequest{}),
+		elevBiometrics:  ui.NewSignal(false),
+		elevRemember:    ui.NewSignal(true),
 		toasts:          ui.NewSignal(0),
 	}
 	u.installed = &list.View{Data: data, AllowRemove: true}
@@ -771,4 +780,181 @@ type recordingService struct {
 func (s *recordingService) SetNotifications(kind tasks.Kind, succeeded, on bool) error {
 	s.calls <- string(kind)
 	return nil
+}
+
+// An elevation request prefers Touch ID when a password is already saved in
+// Keychain; otherwise it restores the main window, shows the in-app notice
+// dialog with an option to save for Touch ID, and hands off to the OS prompt.
+func TestElevationDialogApproveAndCancel(t *testing.T) {
+	u := testWindow(t)
+	var (
+		promptedMsg string
+		saved       string
+		restored    int
+		biometrics  int
+	)
+	u.restoreWindow = func() { restored++ }
+	u.biometricsAvailable = func() bool { return true }
+	u.authenticateBiometrics = func(_ context.Context, _ string) error {
+		biometrics++
+		return nil
+	}
+	u.hasSavedPassword = func() bool { return saved != "" }
+	u.loadSavedPassword = func() (string, error) { return saved, nil }
+	u.savePassword = func(p string) error { saved = p; return nil }
+	u.promptPassword = func(_ context.Context, _ string, message string) (string, error) {
+		promptedMsg = message
+		return "s3cr3t", nil
+	}
+
+	dispatchCh := make(chan func(), 4)
+	dispatch := func(fn func()) { dispatchCh <- fn }
+
+	tt := render(t, func() { u.elevationDialog(kit.Palette{}) }, 800, 600)
+
+	type outcome struct {
+		secret string
+		err    error
+	}
+	resCh := make(chan outcome, 1)
+
+	// 1. First-time approve: restores window, shows dialog with Touch ID checkbox,
+	// prompts for password, and saves it to Keychain.
+	go func() {
+		secret, err := u.handleElevation(dispatch, context.Background(), util.ElevationRequest{
+			Action:  string(tasks.KindInstall),
+			Package: "docker",
+			Manager: "Homebrew",
+			Attempt: 1,
+		})
+		resCh <- outcome{secret, err}
+	}()
+
+	(<-dispatchCh)()
+	tt.Frame()
+	if restored != 1 {
+		t.Fatalf("restoreWindow called %d times, want 1", restored)
+	}
+	if !tt.HasText(locales.ElevationTitle()) || !tt.HasText(locales.ElevationRememberTouchID()) {
+		t.Fatalf("elevation dialog missing title or Touch ID checkbox: %v", tt.Texts())
+	}
+	if err := tt.Click(locales.ElevationConfirm()); err != nil {
+		t.Fatalf("click confirm: %v", err)
+	}
+	tt.Frame()
+
+	got := <-resCh
+	if got.err != nil || got.secret != "s3cr3t" {
+		t.Fatalf("approve outcome = %+v, want secret s3cr3t", got)
+	}
+	if saved != "s3cr3t" {
+		t.Fatalf("saved password = %q, want s3cr3t", saved)
+	}
+	if !strings.Contains(promptedMsg, "docker") || !strings.Contains(promptedMsg, "Homebrew") {
+		t.Errorf("system prompt = %q, want package and manager names", promptedMsg)
+	}
+
+	// 2. Subsequent command with saved password (Attempt=1) goes straight through
+	// Touch ID without opening the in-app dialog or password prompt.
+	prompted := false
+	u.promptPassword = func(_ context.Context, _, _ string) (string, error) {
+		prompted = true
+		return "should-not-run", nil
+	}
+	secret, err := u.handleElevation(dispatch, context.Background(), util.ElevationRequest{
+		Action:  string(tasks.KindInstall),
+		Package: "docker",
+		Manager: "Homebrew",
+		Attempt: 1,
+	})
+	if err != nil || secret != "s3cr3t" {
+		t.Fatalf("biometric elevation = %q, %v, want s3cr3t", secret, err)
+	}
+	if biometrics != 1 || prompted {
+		t.Fatalf("biometrics=%d prompted=%v, want 1 and false", biometrics, prompted)
+	}
+
+	// 3. A second prompt in the same command (Attempt=2) falls back to the
+	// dialog without deleting the saved Keychain password; cancelling leaves
+	// the saved password intact and skips the OS password prompt.
+	go func() {
+		secret, err := u.handleElevation(dispatch, context.Background(), util.ElevationRequest{
+			Action:  string(tasks.KindUpdate),
+			Package: "docker",
+			Manager: "Homebrew",
+			Attempt: 2,
+		})
+		resCh <- outcome{secret, err}
+	}()
+
+	(<-dispatchCh)()
+	tt.Frame()
+	if saved != "s3cr3t" {
+		t.Fatalf("saved password was unexpectedly cleared before replacement: %q", saved)
+	}
+	if err := tt.Click(locales.CommonCancel()); err != nil {
+		t.Fatalf("click cancel: %v", err)
+	}
+	tt.Frame()
+
+	got = <-resCh
+	if !errors.Is(got.err, util.ErrElevationCancelled) {
+		t.Fatalf("cancel err = %v, want ErrElevationCancelled", got.err)
+	}
+	if prompted {
+		t.Fatal("system password prompt ran after user cancelled the dialog")
+	}
+
+	// 4. A delayed close from a cancelled request A must not cancel request B.
+	saved = ""
+	u.promptPassword = func(_ context.Context, _, _ string) (string, error) {
+		return "pass-b", nil
+	}
+	ctxA, cancelA := context.WithCancel(context.Background())
+	resA := make(chan outcome, 1)
+	go func() {
+		s, e := u.handleElevation(dispatch, ctxA, util.ElevationRequest{
+			Action:  string(tasks.KindInstall),
+			Package: "pkg-a",
+			Manager: "Homebrew",
+		})
+		resA <- outcome{s, e}
+	}()
+	(<-dispatchCh)() // open A
+	tt.Frame()
+
+	cancelA()
+	gotA := <-resA
+	if !errors.Is(gotA.err, context.Canceled) {
+		t.Fatalf("request A err = %v, want context.Canceled", gotA.err)
+	}
+	closeA := <-dispatchCh // A's delayed close, not yet run on UI thread
+
+	resB := make(chan outcome, 1)
+	go func() {
+		s, e := u.handleElevation(dispatch, context.Background(), util.ElevationRequest{
+			Action:  string(tasks.KindInstall),
+			Package: "pkg-b",
+			Manager: "Homebrew",
+		})
+		resB <- outcome{s, e}
+	}()
+	openB := <-dispatchCh // B acquires gate and queues open
+
+	// Even when A's close runs right before B's open, B must remain live.
+	closeA()
+	tt.Frame()
+	openB()
+	tt.Frame()
+	if err := tt.Click(locales.ElevationConfirm()); err != nil {
+		t.Fatalf("click confirm for B: %v", err)
+	}
+	tt.Frame()
+
+	gotB := <-resB
+	if gotB.err != nil || gotB.secret != "pass-b" {
+		t.Fatalf("request B outcome = %+v, want pass-b", gotB)
+	}
+
+	testui.Settle(t, tt)
 }

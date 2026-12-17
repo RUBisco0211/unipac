@@ -186,6 +186,24 @@ func TestUninstallNamesThePackages(t *testing.T) {
 	}
 }
 
+// Actions disable git terminal prompts so private or SSH dependencies fail fast
+// instead of hanging for credentials.
+func TestActionsRunNonInteractively(t *testing.T) {
+	envFile := filepath.Join(t.TempDir(), "env")
+	a, _ := fakeTool(t, `printf 'GIT_TERMINAL_PROMPT=%s\n' "$GIT_TERMINAL_PROMPT" > '`+envFile+`'`)
+
+	if result, err := a.Install([]manager.Package{{Name: "ripgrep"}}, manager.ActionOptions{}); err != nil || !result.Success {
+		t.Fatalf("install = %+v, %v", result, err)
+	}
+	got, err := os.ReadFile(envFile)
+	if err != nil {
+		t.Fatalf("read env: %v", err)
+	}
+	if want := "GIT_TERMINAL_PROMPT=0\n"; string(got) != want {
+		t.Errorf("env = %q, want %q", string(got), want)
+	}
+}
+
 // The capabilities are the design, so they are pinned: cargo lists and searches
 // and installs, and does not claim the three things it cannot answer.
 func TestCapabilities(t *testing.T) {

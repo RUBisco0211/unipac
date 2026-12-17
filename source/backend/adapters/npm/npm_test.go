@@ -157,3 +157,23 @@ func TestFailedActionKeepsNpmsWords(t *testing.T) {
 		t.Fatalf("result = %+v, want npm's message", result)
 	}
 }
+
+// Actions auto-confirm npm prompts and advertise CI mode so lifecycle scripts
+// and git dependencies do not block on interactive input.
+func TestActionsRunNonInteractively(t *testing.T) {
+	envFile := filepath.Join(t.TempDir(), "env")
+	a, _ := fakeTool(t, `printf 'npm_config_yes=%s\nCI=%s\nGIT_TERMINAL_PROMPT=%s\n' \
+  "$npm_config_yes" "$CI" "$GIT_TERMINAL_PROMPT" > '`+envFile+`'`)
+
+	if result, err := a.Install([]manager.Package{{Name: "bun"}}, manager.ActionOptions{}); err != nil || !result.Success {
+		t.Fatalf("install = %+v, %v", result, err)
+	}
+	got, err := os.ReadFile(envFile)
+	if err != nil {
+		t.Fatalf("read env: %v", err)
+	}
+	want := "npm_config_yes=true\nCI=true\nGIT_TERMINAL_PROMPT=0\n"
+	if string(got) != want {
+		t.Errorf("env = %q, want %q", string(got), want)
+	}
+}

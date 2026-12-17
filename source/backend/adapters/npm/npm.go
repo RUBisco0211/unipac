@@ -219,7 +219,15 @@ func parseVersions(output []byte) ([]string, error) {
 
 func (a *Adapter) runAction(args []string, successMsg string) (manager.ActionResult, error) {
 	// npm turns color off for a pipe; the console can render it, so ask for it.
-	res, err := util.Run(a.ctx, a.info.ExecPath, args, []string{"FORCE_COLOR=1"})
+	// Auto-confirm npm prompts and signal non-interactive execution to lifecycle
+	// scripts and git dependencies.
+	envs := []string{
+		"FORCE_COLOR=1",
+		"npm_config_yes=true",
+		"CI=true",
+		"GIT_TERMINAL_PROMPT=0",
+	}
+	res, err := util.Run(a.ctx, a.info.ExecPath, args, envs)
 	if err != nil {
 		msg := util.StripANSI(res.Output())
 		if msg == "" {

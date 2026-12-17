@@ -31,10 +31,13 @@ const managerID = "bun"
 // per command.
 var emptyPhrases = []string{"missing lockfile", "no package.json was found", "missingpackagejson"}
 
-// colorEnv asks bun for the colors the task console renders. It is set for the
-// commands whose output the user reads, and never for the ones the adapter
-// parses.
-var colorEnv = []string{"FORCE_COLOR=1"}
+// actionEnv asks bun for the colors the task console renders and signals
+// non-interactive execution to any lifecycle scripts or git dependencies.
+var actionEnv = []string{
+	"FORCE_COLOR=1",
+	"CI=true",
+	"GIT_TERMINAL_PROMPT=0",
+}
 
 type Adapter struct {
 	ctx  context.Context
@@ -211,7 +214,7 @@ func (a *Adapter) ListVersions(manager.Package) ([]string, error) {
 
 // runAction runs one global command and reports what bun said when it fails.
 func (a *Adapter) runAction(args []string, successMsg string) (manager.ActionResult, error) {
-	res, err := util.Run(a.ctx, a.info.ExecPath, args, colorEnv)
+	res, err := util.Run(a.ctx, a.info.ExecPath, args, actionEnv)
 	if err != nil {
 		msg := strings.TrimSpace(util.StripANSI(res.Output()))
 		if msg == "" {

@@ -4,13 +4,18 @@ package main
 import (
 	"context"
 	"log"
+	"os"
 
+	"github.com/RUBisco0211/unipac/source/backend/util"
 	"github.com/RUBisco0211/unipac/source/views"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
 )
 
 func main() {
+	if util.HandleAskpass(os.Args[1:]) {
+		return
+	}
 	service := NewApp()
 	// The update window is native UI, like the rest of the app, so the app needs
 	// no webview to offer an update. It checks in the background ten seconds
