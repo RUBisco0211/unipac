@@ -1,0 +1,165 @@
+package golang
+
+import (
+	"context"
+	"path"
+	"strconv"
+	"strings"
+
+	"github.com/RUBisco0211/unipac/source/backend/util"
+)
+
+const defaultGoProxy = "https://proxy.golang.org"
+
+type proxyLatestResponse struct {
+	Version string `json:"Version"`
+}
+
+// escapeModulePath encodes a Go module path for module proxy URLs: each
+// uppercase ASCII letter is replaced by "!" followed by its lowercase letter.
+func escapeModulePath(modPath string) string {
+	var b strings.Builder
+	b.Grow(len(modPath))
+	for i := 0; i < len(modPath); i++ {
+		c := modPath[i]
+		if c >= 'A' && c <= 'Z' {
+			b.WriteByte('!')
+			b.WriteByte(c + ('a' - 'A'))
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
+// resolveProxyBase returns the first HTTP(S) proxy URL configured in GOPROXY,
+// or "" when proxy lookups are disabled ("off"). An empty GOPROXY defaults to
+// proxy.golang.org.
+func resolveProxyBase(goproxy string) string {
+	goproxy = strings.TrimSpace(goproxy)
+	if goproxy == "" {
+		return defaultGoProxy
+	}
+	fields := strings.FieldsFunc(goproxy, func(r rune) bool {
+		return r == ',' || r == '|'
+	})
+	for _, entry := range fields {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		if strings.EqualFold(entry, "off") {
+			return ""
+		}
+		if strings.HasPrefix(entry, "https://") || strings.HasPrefix(entry, "http://") {
+			return strings.TrimRight(entry, "/")
+		}
+	}
+	return ""
+}
+
+// isPrivateModule reports whether modPath matches any comma-separated prefix
+// pattern in GOPRIVATE or GONOPROXY (mirroring Go's module.MatchPrefixPatterns).
+func isPrivateModule(modPath, goprivate, gonoproxy string) bool {
+	if matchPrefixPatterns(gonoproxy, modPath) {
+		return true
+	}
+	return matchPrefixPatterns(goprivate, modPath)
+}
+
+func matchPrefixPatterns(globs, target string) bool {
+	for _, pattern := range strings.Split(globs, ",") {
+		pattern = strings.TrimSpace(pattern)
+		if pattern == "" {
+			continue
+		}
+		if matchPrefixPattern(pattern, target) {
+			return true
+		}
+	}
+	return false
+}
+
+func matchPrefixPattern(pattern, target string) bool {
+	if ok, _ := path.Match(pattern, target); ok {
+		return true
+	}
+	// Match any path prefix of target at slash boundaries.
+	for i := len(target) - 1; i >= 0; i-- {
+		if target[i] == '/' {
+			if ok, _ := path.Match(pattern, target[:i]); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func fetchLatestVersion(ctx context.Context, proxyBase, modPath string) (string, error) {
+	url := strings.TrimRight(proxyBase, "/") + "/" + escapeModulePath(modPath) + "/@latest"
+	var doc proxyLatestResponse
+	if err := util.GetJSON(ctx, util.HTTPClient(), url, &doc); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(doc.Version), nil
+}
+
+// isNewerVersion reports whether latest is strictly newer than installed.
+// Standard vMAJOR.MINOR.PATCH versions are compared numerically; non-standard
+// versions fall back to inequality so proxy updates are not silently dropped.
+func isNewerVersion(installed, latest string) bool {
+	installed = strings.TrimSpace(installed)
+	latest = strings.TrimSpace(latest)
+	if latest == "" || installed == latest {
+		return false
+	}
+	a, okA := parseSemverCore(installed)
+	b, okB := parseSemverCore(latest)
+	if okA && okB {
+		for i := range 3 {
+			if b.nums[i] != a.nums[i] {
+				return b.nums[i] > a.nums[i]
+			}
+		}
+		// Same major.minor.patch: stable release is newer than a prerelease.
+		if a.prerelease != "" && b.prerelease == "" {
+			return true
+		}
+		if a.prerelease == "" && b.prerelease != "" {
+			return false
+		}
+		return b.prerelease > a.prerelease
+	}
+	return true
+}
+
+type semverCore struct {
+	nums       [3]int
+	prerelease string
+}
+
+func parseSemverCore(v string) (semverCore, bool) {
+	v = strings.TrimPrefix(v, "v")
+	if idx := strings.IndexByte(v, '+'); idx >= 0 {
+		v = v[:idx]
+	}
+	var pre string
+	if idx := strings.IndexByte(v, '-'); idx >= 0 {
+		pre = v[idx+1:]
+		v = v[:idx]
+	}
+	parts := strings.Split(v, ".")
+	if len(parts) != 3 {
+		return semverCore{}, false
+	}
+	var out semverCore
+	out.prerelease = pre
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 {
+			return semverCore{}, false
+		}
+		out.nums[i] = n
+	}
+	return out, true
+}
