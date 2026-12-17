@@ -158,7 +158,6 @@ type UI struct {
 	hasSavedPassword       func() bool
 	loadSavedPassword      func() (string, error)
 	savePassword           func(password string) error
-	deleteSavedPassword    func() error
 
 	// tasksButton is the header's tasks button, which the flight from a task's
 	// control lands on, and jobFlight carries a package icon there.
@@ -334,7 +333,6 @@ func (u *UI) Run() {
 	u.hasSavedPassword = util.HasSavedElevationPassword
 	u.loadSavedPassword = util.LoadSavedElevationPassword
 	u.savePassword = util.SaveElevationPassword
-	u.deleteSavedPassword = util.DeleteSavedElevationPassword
 	u.svc.SetElevationHandler(func(ctx context.Context, req util.ElevationRequest) (string, error) {
 		return u.handleElevation(win.Update, ctx, req)
 	})
@@ -735,23 +733,15 @@ func (u *UI) handleElevation(dispatch func(func()), ctx context.Context, req uti
 	if saveSaved == nil {
 		saveSaved = util.SaveElevationPassword
 	}
-	deleteSaved := u.deleteSavedPassword
-	if deleteSaved == nil {
-		deleteSaved = util.DeleteSavedElevationPassword
-	}
-
-	// Only invalidate a saved Keychain credential when the elevating tool
-	// explicitly rejected the previous password, not on a second unrelated
-	// privileged call inside the same command.
-	if req.Retry {
-		if err := deleteSaved(); err != nil {
-			slog.Warn("views: failed to clear stale elevation password", "error", err)
-		}
-	}
 
 	action := elevationActionLabel(req.Action)
 	canBiometrics := biometricsAvail()
-	if !req.Retry && canBiometrics && hasSaved() {
+	// Use Touch ID backed by Keychain on the first prompt of a command. A
+	// subsequent prompt in the same command falls back to the password dialog
+	// without deleting the saved Keychain entry (a stale entry is overwritten
+	// once the user submits a new password, while a second unrelated sudo call
+	// leaves a valid Keychain entry intact).
+	if req.Attempt <= 1 && canBiometrics && hasSaved() {
 		reason := locales.ElevationBiometricReason(action, req.Package, req.Manager)
 		if err := authBiometrics(ctx, reason); err == nil {
 			if secret, loadErr := loadSaved(); loadErr == nil {
@@ -827,9 +817,6 @@ func (u *UI) handleElevation(dispatch func(func()), ctx context.Context, req uti
 
 func elevationNotice(req util.ElevationRequest) string {
 	action := elevationActionLabel(req.Action)
-	if req.Retry {
-		return locales.ElevationRetryMessage(action, req.Package, req.Manager)
-	}
 	return locales.ElevationMessage(action, req.Package, req.Manager)
 }
 

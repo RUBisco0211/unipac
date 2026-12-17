@@ -59,10 +59,8 @@ func TestRunWiresGenericAskpassAndRetries(t *testing.T) {
 		return "second-pass", nil
 	})
 
-	// Simulate a tool invoking $SUDO_ASKPASS twice: a second call without a
-	// prior rejection has Retry=false, while an explicit sudo rejection marks
-	// the following prompt with Retry=true.
-	res, err := Run(ctx, sh, []string{"-c", `p1=$("$SUDO_ASKPASS" "Password:"); printf 'Sorry, try again.\n' >&2; p2=$("$SUDO_ASKPASS" "Password:"); printf '%s|%s' "$p1" "$p2"`}, nil)
+	// Simulate a tool invoking $SUDO_ASKPASS twice in one command.
+	res, err := Run(ctx, sh, []string{"-c", `p1=$("$SUDO_ASKPASS" "Password:"); p2=$("$SUDO_ASKPASS" "Password:"); printf '%s|%s' "$p1" "$p2"`}, nil)
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -73,11 +71,11 @@ func TestRunWiresGenericAskpassAndRetries(t *testing.T) {
 		t.Fatalf("requests = %d, want 2: %+v", len(got), got)
 	}
 	if got[0].Action != "install" || got[0].Package != "docker" || got[0].Manager != "Homebrew" ||
-		got[0].Prompt != "Password:" || got[0].Attempt != 1 || got[0].Retry {
+		got[0].Prompt != "Password:" || got[0].Attempt != 1 {
 		t.Errorf("first request = %+v", got[0])
 	}
-	if got[1].Prompt != "Password:" || got[1].Attempt != 2 || !got[1].Retry {
-		t.Errorf("second request = %+v, want Attempt=2 Retry=true", got[1])
+	if got[1].Prompt != "Password:" || got[1].Attempt != 2 {
+		t.Errorf("second request = %+v, want Attempt=2", got[1])
 	}
 }
 

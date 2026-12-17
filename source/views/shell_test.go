@@ -791,7 +791,6 @@ func TestElevationDialogApproveAndCancel(t *testing.T) {
 		promptedMsg string
 		saved       string
 		restored    int
-		deleted     int
 		biometrics  int
 	)
 	u.restoreWindow = func() { restored++ }
@@ -803,7 +802,6 @@ func TestElevationDialogApproveAndCancel(t *testing.T) {
 	u.hasSavedPassword = func() bool { return saved != "" }
 	u.loadSavedPassword = func() (string, error) { return saved, nil }
 	u.savePassword = func(p string) error { saved = p; return nil }
-	u.deleteSavedPassword = func() error { deleted++; saved = ""; return nil }
 	u.promptPassword = func(_ context.Context, _ string, message string) (string, error) {
 		promptedMsg = message
 		return "s3cr3t", nil
@@ -856,8 +854,8 @@ func TestElevationDialogApproveAndCancel(t *testing.T) {
 		t.Errorf("system prompt = %q, want package and manager names", promptedMsg)
 	}
 
-	// 2. A second privileged call without an explicit rejection (Attempt=2,
-	// Retry=false) still uses Touch ID and does not invalidate the Keychain copy.
+	// 2. Subsequent command with saved password (Attempt=1) goes straight through
+	// Touch ID without opening the in-app dialog or password prompt.
 	prompted := false
 	u.promptPassword = func(_ context.Context, _, _ string) (string, error) {
 		prompted = true
@@ -867,33 +865,32 @@ func TestElevationDialogApproveAndCancel(t *testing.T) {
 		Action:  string(tasks.KindInstall),
 		Package: "docker",
 		Manager: "Homebrew",
-		Attempt: 2,
-		Retry:   false,
+		Attempt: 1,
 	})
 	if err != nil || secret != "s3cr3t" {
 		t.Fatalf("biometric elevation = %q, %v, want s3cr3t", secret, err)
 	}
-	if biometrics != 1 || prompted || deleted != 0 {
-		t.Fatalf("biometrics=%d prompted=%v deleted=%d, want 1, false, 0", biometrics, prompted, deleted)
+	if biometrics != 1 || prompted {
+		t.Fatalf("biometrics=%d prompted=%v, want 1 and false", biometrics, prompted)
 	}
 
-	// 3. Explicit rejection (Retry=true) deletes the stale Keychain password and
-	// falls back to the dialog; cancelling skips the password prompt.
+	// 3. A second prompt in the same command (Attempt=2) falls back to the
+	// dialog without deleting the saved Keychain password; cancelling leaves
+	// the saved password intact and skips the OS password prompt.
 	go func() {
 		secret, err := u.handleElevation(dispatch, context.Background(), util.ElevationRequest{
 			Action:  string(tasks.KindUpdate),
 			Package: "docker",
 			Manager: "Homebrew",
 			Attempt: 2,
-			Retry:   true,
 		})
 		resCh <- outcome{secret, err}
 	}()
 
 	(<-dispatchCh)()
 	tt.Frame()
-	if deleted != 1 || saved != "" {
-		t.Fatalf("stale password was not cleared on retry: deleted=%d saved=%q", deleted, saved)
+	if saved != "s3cr3t" {
+		t.Fatalf("saved password was unexpectedly cleared before replacement: %q", saved)
 	}
 	if err := tt.Click(locales.CommonCancel()); err != nil {
 		t.Fatalf("click cancel: %v", err)
@@ -909,6 +906,7 @@ func TestElevationDialogApproveAndCancel(t *testing.T) {
 	}
 
 	// 4. A delayed close from a cancelled request A must not cancel request B.
+	saved = ""
 	u.promptPassword = func(_ context.Context, _, _ string) (string, error) {
 		return "pass-b", nil
 	}
