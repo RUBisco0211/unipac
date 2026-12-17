@@ -44,6 +44,32 @@ func Run(ctx context.Context, bin string, args []string, envs []string) (ExecRes
 	return RunAllowExitCodes(ctx, bin, args, envs, 0)
 }
 
+// RunElevated executes bin with root privileges via `sudo -A` when the process
+// is not already running as root, so any elevation handler attached to ctx
+// answers the password prompt through SUDO_ASKPASS. Extra envs are forwarded
+// through /usr/bin/env so sudo's default env_reset does not strip them.
+func RunElevated(ctx context.Context, bin string, args []string, envs []string) (ExecResult, error) {
+	if os.Geteuid() == 0 {
+		return Run(ctx, bin, args, envs)
+	}
+	sudoBin, err := exec.LookPath("sudo")
+	if err != nil {
+		return ExecResult{}, fmt.Errorf("locate sudo for elevated command: %w", err)
+	}
+	sudoArgs := make([]string, 0, len(envs)+len(args)+5)
+	sudoArgs = append(sudoArgs, "-A", "--")
+	if len(envs) > 0 {
+		envBin, envErr := exec.LookPath("env")
+		if envErr == nil {
+			sudoArgs = append(sudoArgs, envBin)
+			sudoArgs = append(sudoArgs, envs...)
+		}
+	}
+	sudoArgs = append(sudoArgs, bin)
+	sudoArgs = append(sudoArgs, args...)
+	return Run(ctx, sudoBin, sudoArgs, envs)
+}
+
 func RunAllowExitCodes(ctx context.Context, bin string, args []string, envs []string, allowedExitCodes ...int) (ExecResult, error) {
 	if srv, err := elevation.StartAskpass(ctx); err != nil {
 		return ExecResult{}, fmt.Errorf("prepare privilege elevation: %w", err)

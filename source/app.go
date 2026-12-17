@@ -583,21 +583,21 @@ func (a *App) SearchPackages(keyword string, managerIDs []string) (manager.Searc
 // publisher, terms and where the copy lives. The facts are read when a page asks
 // for them, not while scanning, and kept in the cache beside the package: a scan
 // that finds the same version keeps them, and an upgrade replaces them.
-func (a *App) PackageDetail(managerID, name, version string) (manager.Detail, error) {
+func (a *App) PackageDetail(pkg manager.Package) (manager.Detail, error) {
 	if cache.Default != nil {
-		if detail, fresh, err := cache.Default.PackageDetail(managerID, name, version); err == nil && fresh {
+		if detail, fresh, err := cache.Default.PackageDetail(pkg.Manager, pkg.Name, pkg.Version); err == nil && fresh {
 			return detail, nil
 		}
 	}
-	slog.InfoContext(a.ctx, "reading package detail", "manager", managerID, "package", name, "version", version)
-	detail, err := registry.Instance.PackageDetail(managerID, manager.Package{Name: name, Version: version})
+	slog.InfoContext(a.ctx, "reading package detail", "manager", pkg.Manager, "package", pkg.Name, "version", pkg.Version)
+	detail, err := registry.Instance.PackageDetail(pkg.Manager, pkg)
 	if err != nil {
-		slog.WarnContext(a.ctx, "package detail is incomplete", "manager", managerID, "package", name, "error", err)
+		slog.WarnContext(a.ctx, "package detail is incomplete", "manager", pkg.Manager, "package", pkg.Name, "error", err)
 		return detail, err
 	}
 	if cache.Default != nil {
-		if saveErr := cache.Default.SavePackageDetail(managerID, name, version, detail); saveErr != nil {
-			slog.WarnContext(a.ctx, "could not keep the package detail", "manager", managerID, "package", name, "error", saveErr)
+		if saveErr := cache.Default.SavePackageDetail(pkg.Manager, pkg.Name, pkg.Version, detail); saveErr != nil {
+			slog.WarnContext(a.ctx, "could not keep the package detail", "manager", pkg.Manager, "package", pkg.Name, "error", saveErr)
 		}
 	}
 	return detail, nil
@@ -880,6 +880,7 @@ func (a *App) beginTask(kind tasks.Kind, pkg manager.Package, opt manager.Action
 		ManagerID:   pkg.Manager,
 		ManagerName: a.managerLabel(pkg.Manager),
 		Name:        pkg.Name,
+		Fullname:    pkg.Fullname,
 		Version:     oldVersion,
 		NewVersion:  newVersion,
 	})

@@ -854,21 +854,40 @@ func TestElevationDialogApproveAndCancel(t *testing.T) {
 		t.Errorf("system prompt = %q, want package and manager names", promptedMsg)
 	}
 
-	// 2. Subsequent command with saved password (Attempt=1) goes straight through
-	// Touch ID without opening the in-app dialog or password prompt.
+	// 2. Subsequent command with saved password (Attempt=1) still shows the
+	// in-app confirmation dialog first, then unlocks via Touch ID without
+	// opening the OS password prompt.
 	prompted := false
 	u.promptPassword = func(_ context.Context, _, _ string) (string, error) {
 		prompted = true
 		return "should-not-run", nil
 	}
-	secret, err := u.handleElevation(dispatch, context.Background(), elevation.Request{
-		Action:  string(tasks.KindInstall),
-		Package: "docker",
-		Manager: "Homebrew",
-		Attempt: 1,
-	})
-	if err != nil || secret != "s3cr3t" {
-		t.Fatalf("biometric elevation = %q, %v, want s3cr3t", secret, err)
+	go func() {
+		secret, err := u.handleElevation(dispatch, context.Background(), elevation.Request{
+			Action:  string(tasks.KindInstall),
+			Package: "docker",
+			Manager: "Homebrew",
+			Attempt: 1,
+		})
+		resCh <- outcome{secret, err}
+	}()
+
+	(<-dispatchCh)()
+	tt.Frame()
+	if !tt.HasText(locales.ElevationTitle()) {
+		t.Fatalf("elevation dialog did not appear before Touch ID: %v", tt.Texts())
+	}
+	if tt.HasText(locales.ElevationRememberTouchID()) {
+		t.Fatalf("remember checkbox should be hidden when password is already saved: %v", tt.Texts())
+	}
+	if err := tt.Click(locales.ElevationConfirm()); err != nil {
+		t.Fatalf("click confirm for biometric elevation: %v", err)
+	}
+	tt.Frame()
+
+	got = <-resCh
+	if got.err != nil || got.secret != "s3cr3t" {
+		t.Fatalf("biometric elevation = %+v, want secret s3cr3t", got)
 	}
 	if biometrics != 1 || prompted {
 		t.Fatalf("biometrics=%d prompted=%v, want 1 and false", biometrics, prompted)

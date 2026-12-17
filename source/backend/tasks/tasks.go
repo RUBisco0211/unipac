@@ -64,6 +64,7 @@ type Target struct {
 	ManagerID   string
 	ManagerName string
 	Name        string
+	Fullname    string
 	// Version is the version before the operation: the installed version for
 	// an update or uninstall, empty for an install.
 	Version string
@@ -95,6 +96,7 @@ type Snapshot struct {
 	ManagerID   string
 	ManagerName string
 	Package     string
+	Fullname    string
 	Version     string
 	NewVersion  string
 	Command     string
@@ -343,6 +345,7 @@ func (m *Manager) Begin(ctx context.Context, kind Kind, target Target) *Task {
 			ManagerID:   target.ManagerID,
 			ManagerName: target.ManagerName,
 			Package:     target.Name,
+			Fullname:    target.Fullname,
 			Version:     target.Version,
 			NewVersion:  target.NewVersion,
 			StartedAt:   task.started.UnixNano(),
@@ -798,6 +801,7 @@ func (t *Task) snapshot() Snapshot {
 		ManagerID:   t.target.ManagerID,
 		ManagerName: t.target.ManagerName,
 		Package:     t.target.Name,
+		Fullname:    t.target.Fullname,
 		Version:     t.target.Version,
 		NewVersion:  t.target.NewVersion,
 		Command:     strings.Join(t.commands, "\n"),

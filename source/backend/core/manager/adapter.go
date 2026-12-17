@@ -64,12 +64,19 @@ type ContextualAdapter interface {
 type AdapterConstructor func(ctx context.Context) Adapter
 
 func Preflight(a Adapter, ctx context.Context) error {
+	return PreflightWithArgs(a, ctx, []string{"--version"})
+}
+
+// PreflightWithArgs resolves and probes a manager's executable using custom
+// version arguments (for tools such as `go version` that do not accept
+// `--version`).
+func PreflightWithArgs(a Adapter, ctx context.Context, versionArgs []string) error {
 	info := a.Info()
 	// A configured executable is the user's choice: it is checked as given and
 	// never replaced by one found on PATH, so a typo shows up as unavailable
 	// instead of silently running a different binary.
 	if info.ExecPath != "" {
-		version, err := util.CommandVersion(ctx, info.ExecPath, []string{"--version"})
+		version, err := util.CommandVersion(ctx, info.ExecPath, versionArgs)
 		if err != nil {
 			return fmt.Errorf("%s is not usable at %s: %w", info.ID, info.ExecPath, err)
 		}
@@ -82,7 +89,7 @@ func Preflight(a Adapter, ctx context.Context) error {
 		return fmt.Errorf("%s not found: %w", info.ID, err)
 	}
 	info.ExecPath = path
-	version, err := util.CommandVersion(ctx, info.ExecPath, []string{"--version"})
+	version, err := util.CommandVersion(ctx, info.ExecPath, versionArgs)
 	if err != nil {
 		return fmt.Errorf("%s not available: %w", info.ID, err)
 	}

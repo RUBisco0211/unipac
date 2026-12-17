@@ -736,23 +736,7 @@ func (u *UI) handleElevation(dispatch func(func()), ctx context.Context, req ele
 
 	action := elevationActionLabel(req.Action)
 	canBiometrics := biometricsAvail()
-	// Use Touch ID backed by Keychain on the first prompt of a command. A
-	// subsequent prompt in the same command falls back to the password dialog
-	// without deleting the saved Keychain entry (a stale entry is overwritten
-	// once the user submits a new password, while a second unrelated sudo call
-	// leaves a valid Keychain entry intact).
-	if req.Attempt <= 1 && canBiometrics && hasSaved() {
-		reason := locales.ElevationBiometricReason(action, req.Package, req.Manager)
-		if err := authBiometrics(ctx, reason); err == nil {
-			if secret, loadErr := loadSaved(); loadErr == nil {
-				return secret, nil
-			} else {
-				slog.Warn("views: failed to load saved elevation password", "error", loadErr)
-			}
-		} else if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-	}
+	useTouchID := req.Attempt <= 1 && canBiometrics && hasSaved()
 
 	reqID := u.elevSeq.Add(1)
 	ch := make(chan elevationDecision, 1)
@@ -771,7 +755,9 @@ func (u *UI) handleElevation(dispatch func(func()), ctx context.Context, req ele
 		u.elevActiveID = reqID
 		u.elevReq.Set(req)
 		if u.elevBiometrics != nil {
-			u.elevBiometrics.Set(canBiometrics)
+			// Show the "remember for Touch ID" checkbox only when Touch ID is
+			// available and we are not already about to unlock a saved password.
+			u.elevBiometrics.Set(canBiometrics && !useTouchID)
 		}
 		u.elevOpen.Set(true)
 	})
@@ -796,6 +782,23 @@ func (u *UI) handleElevation(dispatch func(func()), ctx context.Context, req ele
 
 	if !decision.approved {
 		return "", elevation.ErrCancelled
+	}
+
+	// After the user confirms the in-app dialog, use Touch ID backed by Keychain
+	// on the first prompt of a command when a password was previously saved.
+	if useTouchID {
+		reason := locales.ElevationBiometricReason(action, req.Package, req.Manager)
+		if err := authBiometrics(ctx, reason); err == nil {
+			if secret, loadErr := loadSaved(); loadErr == nil {
+				return secret, nil
+			} else {
+				slog.Warn("views: failed to load saved elevation password", "error", loadErr)
+			}
+		} else if ctx.Err() != nil {
+			return "", ctx.Err()
+		} else if errors.Is(err, elevation.ErrCancelled) {
+			return "", elevation.ErrCancelled
+		}
 	}
 
 	prompt := u.promptPassword
@@ -920,7 +923,7 @@ func (u *UI) PackageDetail(pkg manager.Package) {
 	}
 	win := u.win
 	go func() {
-		detail, err := u.svc.PackageDetail(pkg.Manager, pkg.Name, pkg.Version)
+		detail, err := u.svc.PackageDetail(pkg)
 		win.Update(func() {
 			// A manager whose listing prints no description gets one here, so
 			// the table says what the package is from now on.
@@ -1385,6 +1388,7 @@ func (u *UI) RetryTask(task tasks.Snapshot, at flight.Origin) {
 	pkg := manager.Package{
 		Manager:       task.ManagerID,
 		Name:          task.Package,
+		Fullname:      task.Fullname,
 		Version:       task.Version,
 		LatestVersion: task.NewVersion,
 	}

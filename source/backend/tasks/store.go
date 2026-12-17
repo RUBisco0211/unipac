@@ -38,6 +38,7 @@ type taskRow struct {
 	ManagerID   string `db:"manager_id"`
 	ManagerName string `db:"manager_name"`
 	Package     string `db:"package"`
+	Fullname    string `db:"fullname"`
 	Version     string `db:"version"`
 	NewVersion  string `db:"new_version"`
 	Command     string `db:"command"`
@@ -79,6 +80,7 @@ func (s *store) migrate() error {
 	}
 	// The task table predates the version pair and the truncation flag.
 	for _, column := range []struct{ name, ddl string }{
+		{"fullname", "fullname TEXT NOT NULL DEFAULT ''"},
 		{"new_version", "new_version TEXT NOT NULL DEFAULT ''"},
 		{"truncated", "truncated INTEGER NOT NULL DEFAULT 0"},
 	} {
@@ -164,7 +166,7 @@ func (s *store) load(limit int) ([]taskRow, error) {
 	// The columns are named, not taken with *: an older database still has the
 	// is_gui column that is no longer read.
 	err := s.db.SelectContext(s.ctx, &rows,
-		`SELECT id, kind, state, manager_id, manager_name, package, version,
+		`SELECT id, kind, state, manager_id, manager_name, package, fullname, version,
 		        new_version, command, exec_path, message, started_at, finished_at, truncated
 		   FROM package_tasks ORDER BY id DESC LIMIT ?`, limit)
 	if err != nil {
@@ -176,10 +178,10 @@ func (s *store) load(limit int) ([]taskRow, error) {
 func (s *store) insert(row taskRow) (int64, error) {
 	res, err := s.db.ExecContext(s.ctx,
 		`INSERT INTO package_tasks
-		 (kind, state, manager_id, manager_name, package, version, new_version,
+		 (kind, state, manager_id, manager_name, package, fullname, version, new_version,
 		  command, exec_path, message, started_at, finished_at, truncated)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		row.Kind, row.State, row.ManagerID, row.ManagerName, row.Package, row.Version,
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		row.Kind, row.State, row.ManagerID, row.ManagerName, row.Package, row.Fullname, row.Version,
 		row.NewVersion, row.Command, row.ExecPath, row.Message, row.StartedAt,
 		row.FinishedAt, row.Truncated)
 	if err != nil {
@@ -254,6 +256,7 @@ func taskFromRow(row taskRow, m *Manager) *Task {
 			ManagerID:   row.ManagerID,
 			ManagerName: row.ManagerName,
 			Name:        row.Package,
+			Fullname:    row.Fullname,
 			Version:     row.Version,
 			NewVersion:  row.NewVersion,
 		},

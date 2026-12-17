@@ -30,7 +30,7 @@ type Service interface {
 	// oldest first, for the managers that advertise ListVersions.
 	ListPackageVersions(managerID string, name string) ([]string, error)
 	// PackageDetail is what a package's own page says about it.
-	PackageDetail(managerID, name, version string) (manager.Detail, error)
+	PackageDetail(pkg manager.Package) (manager.Detail, error)
 	InstallPackage(pkg manager.Package, opt manager.ActionOptions) (manager.ActionResult, error)
 	UpdatePackage(pkg manager.Package, opt manager.ActionOptions) (manager.ActionResult, error)
 	UninstallPackage(pkg manager.Package, opt manager.ActionOptions) (manager.ActionResult, error)

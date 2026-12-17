@@ -237,8 +237,12 @@ func (reg *Registry) GetInstalledPackages() (pkgs []manager.Package, reliable bo
 
 func (reg *Registry) mergeOutdatedPackages(pkgs []manager.Package, list []manager.Adapter) []manager.Package {
 	index := make(map[string]int, len(pkgs))
+	fullIndex := make(map[string]int, len(pkgs))
 	for i, pkg := range pkgs {
 		index[packageKey(pkg.Manager, pkg.Name)] = i
+		if pkg.Fullname != "" {
+			fullIndex[packageKey(pkg.Manager, pkg.Fullname)] = i
+		}
 	}
 
 	for _, adp := range list {
@@ -254,8 +258,16 @@ func (reg *Registry) mergeOutdatedPackages(pkgs []manager.Package, list []manage
 			item.Manager = adp.Info().ID
 			item.Installed = true
 			item.Outdated = true
-			key := packageKey(item.Manager, item.Name)
-			pos, ok := index[key]
+			var (
+				pos int
+				ok  bool
+			)
+			if item.Fullname != "" {
+				pos, ok = fullIndex[packageKey(item.Manager, item.Fullname)]
+			}
+			if !ok {
+				pos, ok = index[packageKey(item.Manager, item.Name)]
+			}
 			if !ok {
 				// The installed list is the inventory. An outdated entry it does
 				// not have would be a row with no version and no description,
