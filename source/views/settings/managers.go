@@ -214,17 +214,24 @@ func (v *View) managerCategory(p kit.Palette, row *managerRow) kit.SettingsCateg
 // manager's sidebar row: a solid green dot when enabled, and a faint hollow
 // ring when disabled or unavailable.
 func managerStatusDot(p kit.Palette, row *managerRow) {
+	hollow := s.Of(
+		s.Background(s.Transparent),
+		s.BorderWidth(1.5),
+		s.BorderColor(p.TextFaint),
+	)
+	if !row.info.Available {
+		// Avoid creating a Dynamic effect that never reads a signal when the
+		// manager is unavailable.
+		ui.Box().Style(s.Size(7), s.Radius(99), s.Shrink(0), hollow)
+		return
+	}
 	ui.Box().Style(
 		s.Size(7), s.Radius(99), s.Shrink(0),
 		s.Dynamic(func() s.Attr {
-			if row.info.Available && row.on.Get() {
+			if row.on.Get() {
 				return s.Background(p.Success)
 			}
-			return s.Of(
-				s.Background(s.Transparent),
-				s.BorderWidth(1.5),
-				s.BorderColor(p.TextFaint),
-			)
+			return hollow
 		}),
 	)
 }

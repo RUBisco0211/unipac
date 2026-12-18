@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
@@ -115,6 +116,15 @@ func TestMasActionArgsPreferFullname(t *testing.T) {
 	if _, err := masActionArgs("update", nil, false); err == nil {
 		t.Error("expected error for empty package list")
 	}
+	if _, err := masActionArgs("install", []manager.Package{{Name: "--force"}}, false); err == nil {
+		t.Error("expected error for non-numeric app ID")
+	}
+}
+
+func TestDecodeJSONStreamRejectsPureText(t *testing.T) {
+	if _, err := parseMasInstalled("497799835 Xcode (27.1)\n", "mas"); err == nil {
+		t.Fatal("expected error for non-JSON text output")
+	}
 }
 
 func TestNormalizeAppPath(t *testing.T) {
@@ -127,6 +137,9 @@ func TestNormalizeAppPath(t *testing.T) {
 }
 
 func TestDetailWithFakeMasBinary(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell script fixture")
+	}
 	script := filepath.Join(t.TempDir(), "fake-mas")
 	body := `#!/bin/sh
 case "$1" in

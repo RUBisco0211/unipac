@@ -49,12 +49,12 @@ func TestParsePnpmInstalled(t *testing.T) {
     }
   }
 ]`
-	pkgs, root, err := parsePnpmInstalled(raw, "pnpm")
+	pkgs, root, depPaths, err := parsePnpmInstalled(raw, "pnpm")
 	if err != nil {
 		t.Fatalf("parsePnpmInstalled: %v", err)
 	}
-	if root != "/Users/me/Library/pnpm/global/v11" {
-		t.Errorf("root = %q", root)
+	if root != "/Users/me/Library/pnpm/global/v11" || depPaths == nil {
+		t.Errorf("root = %q, depPaths = %v", root, depPaths)
 	}
 	if len(pkgs) != 2 {
 		t.Fatalf("got %d packages, want 2: %+v", len(pkgs), pkgs)
@@ -107,7 +107,7 @@ func TestAddDescriptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	pkgs := []manager.Package{{Name: "typescript", Version: "5.9.3"}}
-	addDescriptions(pkgs, root)
+	addDescriptions(pkgs, root, nil)
 	if pkgs[0].Description == "" {
 		t.Fatal("expected description populated from package.json")
 	}

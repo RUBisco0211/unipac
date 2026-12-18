@@ -26,7 +26,7 @@ func (a Adapter) Detail(pkg manager.Package) (manager.Detail, error) {
 	pkgPath := strings.TrimSpace(pkg.Fullname)
 	modPath := ""
 	binDir := resolveBinDir(env)
-	if binDir != "" && pkg.Name != "" && !strings.ContainsAny(pkg.Name, `/\`) {
+	if binDir != "" && isSafeBinaryName(pkg.Name) {
 		candidate := filepath.Join(binDir, pkg.Name)
 		if stat, statErr := os.Stat(candidate); statErr == nil && !stat.IsDir() {
 			detail.Path = candidate

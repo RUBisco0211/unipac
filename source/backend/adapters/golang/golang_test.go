@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
@@ -70,22 +71,44 @@ func TestGoInstallArgs(t *testing.T) {
 		{Name: "air", Fullname: "github.com/air-verse/air", Version: "v1.52.0", LatestVersion: "v1.61.0", Installed: true},
 	}
 
-	gotInstall := goInstallArgs(pkgs, manager.ActionOptions{}, false)
+	gotInstall, err := goInstallArgs(pkgs, manager.ActionOptions{}, false)
+	if err != nil {
+		t.Fatalf("install args: %v", err)
+	}
 	wantInstall := [][]string{{"install", "github.com/air-verse/air@latest"}}
 	if !reflect.DeepEqual(gotInstall, wantInstall) {
 		t.Errorf("install args = %v, want %v", gotInstall, wantInstall)
 	}
 
-	gotPinned := goInstallArgs(pkgs, manager.ActionOptions{Version: "v1.60.0"}, false)
+	gotPinned, err := goInstallArgs(pkgs, manager.ActionOptions{Version: "v1.60.0"}, false)
+	if err != nil {
+		t.Fatalf("pinned install args: %v", err)
+	}
 	wantPinned := [][]string{{"install", "github.com/air-verse/air@v1.60.0"}}
 	if !reflect.DeepEqual(gotPinned, wantPinned) {
 		t.Errorf("pinned install args = %v, want %v", gotPinned, wantPinned)
 	}
 
-	gotUpdate := goInstallArgs(pkgs, manager.ActionOptions{}, true)
+	gotUpdate, err := goInstallArgs(pkgs, manager.ActionOptions{}, true)
+	if err != nil {
+		t.Fatalf("update args: %v", err)
+	}
 	wantUpdate := [][]string{{"install", "github.com/air-verse/air@v1.61.0"}}
 	if !reflect.DeepEqual(gotUpdate, wantUpdate) {
 		t.Errorf("update args = %v, want %v", gotUpdate, wantUpdate)
+	}
+
+	// Already version-qualified targets must not get double-@ suffixes.
+	gotStripped, err := goInstallArgs([]manager.Package{{Fullname: "example.com/tool@v1.0.0", LatestVersion: "v2.0.0"}}, manager.ActionOptions{}, true)
+	if err != nil || !reflect.DeepEqual(gotStripped, [][]string{{"install", "example.com/tool@v2.0.0"}}) {
+		t.Errorf("stripped update args = (%v, %v)", gotStripped, err)
+	}
+
+	if _, err := goInstallArgs([]manager.Package{{Name: "-race"}}, manager.ActionOptions{}, false); err == nil {
+		t.Error("accepted flag-like package target")
+	}
+	if _, err := goInstallArgs(nil, manager.ActionOptions{}, false); err == nil {
+		t.Error("accepted empty package list")
 	}
 }
 
@@ -95,8 +118,10 @@ func TestRemoveInstalledBinary(t *testing.T) {
 	if err := os.WriteFile(bin, []byte("bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := removeInstalledBinary(dir, "../escape"); err == nil {
-		t.Fatal("accepted path traversal binary name")
+	for _, bad := range []string{"../escape", ".", "..", "C:foo", "a/b"} {
+		if err := removeInstalledBinary(dir, bad); err == nil {
+			t.Fatalf("accepted unsafe binary name %q", bad)
+		}
 	}
 	if err := removeInstalledBinary(dir, "air"); err != nil {
 		t.Fatalf("removeInstalledBinary: %v", err)
@@ -107,6 +132,9 @@ func TestRemoveInstalledBinary(t *testing.T) {
 }
 
 func TestPreflightWithFakeGoBinary(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell script fixture")
+	}
 	script := filepath.Join(t.TempDir(), "fake-go")
 	body := "#!/bin/sh\nif [ \"$1\" != \"version\" ]; then exit 2; fi\necho 'go version go1.27.4 darwin/arm64'\n"
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {

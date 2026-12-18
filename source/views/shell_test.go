@@ -893,6 +893,64 @@ func TestElevationDialogApproveAndCancel(t *testing.T) {
 		t.Fatalf("biometrics=%d prompted=%v, want 1 and false", biometrics, prompted)
 	}
 
+	// 2b. Biometric fallback (non-cancel error, e.g. user clicks "Use Password")
+	// falls back to the OS password prompt; explicit ErrCancelled aborts without
+	// opening the OS password prompt.
+	u.authenticateBiometrics = func(_ context.Context, _ string) error {
+		return errors.New("biometric fallback")
+	}
+	u.promptPassword = func(_ context.Context, _, _ string) (string, error) {
+		prompted = true
+		return "fallback-pass", nil
+	}
+	go func() {
+		secret, err := u.handleElevation(dispatch, context.Background(), elevation.Request{
+			Action:  string(tasks.KindInstall),
+			Package: "docker",
+			Manager: "Homebrew",
+			Attempt: 1,
+		})
+		resCh <- outcome{secret, err}
+	}()
+	(<-dispatchCh)()
+	tt.Frame()
+	if err := tt.Click(locales.ElevationConfirm()); err != nil {
+		t.Fatalf("click confirm for biometric fallback: %v", err)
+	}
+	tt.Frame()
+	got = <-resCh
+	if got.err != nil || got.secret != "fallback-pass" || !prompted {
+		t.Fatalf("biometric fallback = %+v prompted=%v, want fallback-pass and true", got, prompted)
+	}
+
+	prompted = false
+	u.authenticateBiometrics = func(_ context.Context, _ string) error {
+		return elevation.ErrCancelled
+	}
+	go func() {
+		secret, err := u.handleElevation(dispatch, context.Background(), elevation.Request{
+			Action:  string(tasks.KindInstall),
+			Package: "docker",
+			Manager: "Homebrew",
+			Attempt: 1,
+		})
+		resCh <- outcome{secret, err}
+	}()
+	(<-dispatchCh)()
+	tt.Frame()
+	if err := tt.Click(locales.ElevationConfirm()); err != nil {
+		t.Fatalf("click confirm for biometric cancel: %v", err)
+	}
+	tt.Frame()
+	got = <-resCh
+	if !errors.Is(got.err, elevation.ErrCancelled) || prompted {
+		t.Fatalf("biometric cancel = %+v prompted=%v, want ErrCancelled and false", got, prompted)
+	}
+	u.authenticateBiometrics = func(_ context.Context, _ string) error {
+		biometrics++
+		return nil
+	}
+
 	// 3. A second prompt in the same command (Attempt=2) falls back to the
 	// dialog without deleting the saved Keychain password; cancelling leaves
 	// the saved password intact and skips the OS password prompt.

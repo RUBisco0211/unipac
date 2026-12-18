@@ -50,10 +50,17 @@ func decodeJSONStream[T any](output string) ([]T, error) {
 	// default 64 KB scanner buffer.
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
 
-	var items []T
+	var (
+		items   []T
+		skipped int
+	)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
-		if line == "" || !strings.HasPrefix(line, "{") {
+		if line == "" {
+			continue
+		}
+		if !strings.HasPrefix(line, "{") {
+			skipped++
 			continue
 		}
 		var item T
@@ -64,6 +71,9 @@ func decodeJSONStream[T any](output string) ([]T, error) {
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, err
+	}
+	if len(items) == 0 && skipped > 0 {
+		return nil, fmt.Errorf("unexpected non-JSON output from mas (%d line(s))", skipped)
 	}
 	return items, nil
 }
@@ -120,10 +130,13 @@ func parseMasSearch(output string, managerID string) ([]manager.Package, error) 
 	if err != nil {
 		return nil, err
 	}
-	limit := min(len(entries), manager.MaxSearchResults)
+	// Keep up to MaxSearchResults+1 so Registry.SearchPackages can detect
+	// truncation and set SearchResult.Truncated accurately.
+	maxKeep := manager.MaxSearchResults + 1
+	limit := min(len(entries), maxKeep)
 	pkgs := make([]manager.Package, 0, limit)
 	for _, entry := range entries {
-		if len(pkgs) >= manager.MaxSearchResults {
+		if len(pkgs) >= maxKeep {
 			break
 		}
 		name := strings.TrimSpace(entry.Name)

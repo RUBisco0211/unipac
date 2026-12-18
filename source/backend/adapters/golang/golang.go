@@ -94,11 +94,10 @@ func parseGoEnv(output string) (goEnv, error) {
 }
 
 func resolveBinDir(env goEnv) string {
-	if dir := strings.TrimSpace(env.GOBIN); dir != "" {
-		return dir
+	if env.GOBIN != "" {
+		return env.GOBIN
 	}
 	for _, entry := range filepath.SplitList(env.GOPATH) {
-		entry = strings.TrimSpace(entry)
 		if entry != "" {
 			return filepath.Join(entry, "bin")
 		}
@@ -214,6 +213,9 @@ func checkOutdated(ctx context.Context, installed []installedBinary, proxyBase, 
 		go func() {
 			defer wg.Done()
 			for bin := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
 				modPath := bin.modPath
 				if modPath == "" {
 					modPath = bin.pkg.Fullname
@@ -251,7 +253,11 @@ func (a Adapter) ListVersions(manager.Package) ([]string, error) {
 }
 
 func (a Adapter) Install(pkgs []manager.Package, opt manager.ActionOptions) (manager.ActionResult, error) {
-	for _, args := range goInstallArgs(pkgs, opt, false) {
+	allArgs, err := goInstallArgs(pkgs, opt, false)
+	if err != nil {
+		return manager.ErrorResult(err.Error()), nil
+	}
+	for _, args := range allArgs {
 		if result, err := a.runAction(args, "Installed Go package"); err != nil || !result.Success {
 			return result, err
 		}
@@ -260,7 +266,11 @@ func (a Adapter) Install(pkgs []manager.Package, opt manager.ActionOptions) (man
 }
 
 func (a Adapter) Update(pkgs []manager.Package, opt manager.ActionOptions) (manager.ActionResult, error) {
-	for _, args := range goInstallArgs(pkgs, opt, true) {
+	allArgs, err := goInstallArgs(pkgs, opt, true)
+	if err != nil {
+		return manager.ErrorResult(err.Error()), nil
+	}
+	for _, args := range allArgs {
 		if result, err := a.runAction(args, "Updated Go package"); err != nil || !result.Success {
 			return result, err
 		}
@@ -285,9 +295,26 @@ func (a Adapter) Uninstall(pkgs []manager.Package, _ manager.ActionOptions) (man
 	return manager.SuccessResult("Uninstalled Go package(s)"), nil
 }
 
+func isSafeBinaryName(name string) bool {
+	if name == "" || name == "." || name == ".." {
+		return false
+	}
+	if strings.ContainsAny(name, `/\`) {
+		return false
+	}
+	if filepath.Base(name) != name || filepath.VolumeName(name) != "" {
+		return false
+	}
+	// Reject Windows drive-letter relative paths like "C:foo" even when running
+	// tests on non-Windows hosts.
+	if len(name) >= 2 && name[1] == ':' && ((name[0] >= 'a' && name[0] <= 'z') || (name[0] >= 'A' && name[0] <= 'Z')) {
+		return false
+	}
+	return true
+}
+
 func removeInstalledBinary(binDir, name string) error {
-	name = strings.TrimSpace(name)
-	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+	if !isSafeBinaryName(name) {
 		return fmt.Errorf("invalid Go binary name %q", name)
 	}
 	target := filepath.Join(binDir, name)
@@ -310,7 +337,7 @@ func (a Adapter) runAction(args []string, successMsg string) (manager.ActionResu
 	return manager.SuccessResult(successMsg), nil
 }
 
-func goInstallArgs(pkgs []manager.Package, opt manager.ActionOptions, isUpdate bool) [][]string {
+func goInstallArgs(pkgs []manager.Package, opt manager.ActionOptions, isUpdate bool) ([][]string, error) {
 	all := make([][]string, 0, len(pkgs))
 	for _, pkg := range pkgs {
 		target := strings.TrimSpace(pkg.Fullname)
@@ -320,16 +347,28 @@ func goInstallArgs(pkgs []manager.Package, opt manager.ActionOptions, isUpdate b
 		if target == "" {
 			continue
 		}
+		if strings.HasPrefix(target, "-") || strings.ContainsAny(target, " \t\r\n") {
+			return nil, fmt.Errorf("invalid Go package target %q", target)
+		}
+		base, existingVer, hasAt := strings.Cut(target, "@")
+		if base == "" {
+			return nil, fmt.Errorf("invalid Go package target %q", target)
+		}
 		version := "latest"
 		switch {
 		case strings.TrimSpace(opt.Version) != "":
 			version = strings.TrimSpace(opt.Version)
 		case isUpdate && strings.TrimSpace(pkg.LatestVersion) != "":
 			version = strings.TrimSpace(pkg.LatestVersion)
+		case !isUpdate && hasAt && strings.TrimSpace(existingVer) != "":
+			version = strings.TrimSpace(existingVer)
 		case !isUpdate && !pkg.Installed && strings.TrimSpace(pkg.Version) != "":
 			version = strings.TrimSpace(pkg.Version)
 		}
-		all = append(all, []string{"install", target + "@" + version})
+		all = append(all, []string{"install", base + "@" + version})
 	}
-	return all
+	if len(all) == 0 {
+		return nil, fmt.Errorf("no Go package specified")
+	}
+	return all, nil
 }

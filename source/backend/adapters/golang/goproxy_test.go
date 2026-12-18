@@ -35,7 +35,7 @@ func TestResolveProxyBase(t *testing.T) {
 		{"off", ""},
 		{"OFF", ""},
 		{"direct", ""},
-		{"direct,https://goproxy.io", "https://goproxy.io"},
+		{"direct,https://goproxy.io", ""},
 	}
 	for _, tc := range cases {
 		if got := resolveProxyBase(tc.in); got != tc.want {
@@ -48,8 +48,14 @@ func TestIsPrivateModule(t *testing.T) {
 	if !isPrivateModule("corp.example.com/team/tool", "corp.example.com/*", "") {
 		t.Error("expected corp.example.com/* to match")
 	}
+	if !isPrivateModule("corp.example.com/team/tool", "corp.example.com/", "") {
+		t.Error("expected trailing-slash pattern corp.example.com/ to match")
+	}
 	if !isPrivateModule("github.com/acme/secret/cmd/cli", "", "github.com/acme") {
 		t.Error("expected prefix pattern github.com/acme to match")
+	}
+	if isPrivateModule("corp.example.com/team/tool", "corp.example.com", "none") {
+		t.Error("explicit GONOPROXY=none should override GOPRIVATE")
 	}
 	if isPrivateModule("github.com/air-verse/air", "corp.example.com", "github.com/acme") {
 		t.Error("public module unexpectedly matched private pattern")
@@ -68,6 +74,8 @@ func TestIsNewerVersion(t *testing.T) {
 		{"v1.2.3", "v1.2.3", false},
 		{"v1.2.3-rc.1", "v1.2.3", true},
 		{"v1.2.3", "v1.2.3-rc.1", false},
+		{"v1.2.3-rc.2", "v1.2.3-rc.10", true},
+		{"v1.2.3-rc.10", "v1.2.3-rc.2", false},
 		{"v1.2.3", "", false},
 	}
 	for _, tc := range cases {

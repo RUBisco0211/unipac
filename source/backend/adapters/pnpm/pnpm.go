@@ -97,14 +97,31 @@ func defaultGlobalBinDirs() []string {
 		}
 	case "windows":
 		if local := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); local != "" {
-			dirs = append(dirs, filepath.Join(local, "pnpm"))
+			dirs = append(dirs,
+				filepath.Join(local, "pnpm", "bin"),
+				filepath.Join(local, "pnpm"),
+			)
 		}
 	default:
+		if xdg := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); xdg != "" {
+			dirs = append(dirs,
+				filepath.Join(xdg, "pnpm", "bin"),
+				filepath.Join(xdg, "pnpm"),
+			)
+		}
 		if p := util.HomePath(".local", "share", "pnpm"); p != "" {
-			dirs = append(dirs, p)
+			dirs = append(dirs, filepath.Join(p, "bin"), p)
 		}
 	}
 	return dirs
+}
+
+func pathKey(dir string) string {
+	clean := filepath.Clean(dir)
+	if runtime.GOOS == "windows" {
+		return strings.ToLower(clean)
+	}
+	return clean
 }
 
 func withGlobalBinInPath(currentPath string, candidates []string) string {
@@ -114,7 +131,7 @@ func withGlobalBinInPath(currentPath string, candidates []string) string {
 	existing := filepath.SplitList(currentPath)
 	seen := make(map[string]struct{}, len(existing))
 	for _, entry := range existing {
-		seen[filepath.Clean(entry)] = struct{}{}
+		seen[pathKey(entry)] = struct{}{}
 	}
 	added := false
 	for _, dir := range candidates {
@@ -122,12 +139,12 @@ func withGlobalBinInPath(currentPath string, candidates []string) string {
 		if dir == "" {
 			continue
 		}
-		clean := filepath.Clean(dir)
-		if _, ok := seen[clean]; ok {
+		key := pathKey(dir)
+		if _, ok := seen[key]; ok {
 			continue
 		}
 		existing = append(existing, dir)
-		seen[clean] = struct{}{}
+		seen[key] = struct{}{}
 		added = true
 	}
 	if !added {
@@ -146,16 +163,17 @@ func (a *Adapter) ListInstalled() ([]manager.Package, error) {
 	if err != nil {
 		return nil, err
 	}
-	pkgs, root, err := parsePnpmInstalled(res.Stdout, a.info.ID)
+	pkgs, root, depPaths, err := parsePnpmInstalled(res.Stdout, a.info.ID)
 	if err != nil {
 		return nil, err
 	}
-	addDescriptions(pkgs, root)
+	addDescriptions(pkgs, root, depPaths)
 	return pkgs, nil
 }
 
 func (a *Adapter) ListOutdated() ([]manager.Package, error) {
-	// `pnpm outdated` exits with status 1 when outdated packages exist.
+	// `pnpm outdated` exits with status 1 when outdated packages exist, but
+	// also exits 1 on real failures (network errors, missing global bin dir).
 	res, err := util.RunAllowExitCodes(
 		util.WithoutReporting(a.ctx),
 		a.info.ExecPath,
@@ -166,7 +184,19 @@ func (a *Adapter) ListOutdated() ([]manager.Package, error) {
 	if err != nil {
 		return nil, err
 	}
-	return parsePnpmOutdated(res.Stdout, a.info.ID)
+	stdout := strings.TrimSpace(res.Stdout)
+	stderr := strings.TrimSpace(res.Stderr)
+	if res.ExitCode == 1 && stdout == "" && stderr != "" {
+		return nil, fmt.Errorf("pnpm outdated failed: %s", util.StripANSI(stderr))
+	}
+	pkgs, parseErr := parsePnpmOutdated(res.Stdout, a.info.ID)
+	if parseErr != nil {
+		if stderr != "" {
+			return nil, fmt.Errorf("pnpm outdated failed: %s", util.StripANSI(stderr))
+		}
+		return nil, parseErr
+	}
+	return pkgs, nil
 }
 
 func (a *Adapter) Search(string) ([]manager.Package, error) {
@@ -224,23 +254,24 @@ type pnpmDepEntry struct {
 	Path    string `json:"path"`
 }
 
-func parsePnpmInstalled(output string, managerID string) ([]manager.Package, string, error) {
+func parsePnpmInstalled(output string, managerID string) ([]manager.Package, string, map[string]string, error) {
 	trimmed := strings.TrimSpace(output)
 	if trimmed == "" {
-		return []manager.Package{}, "", nil
+		return []manager.Package{}, "", nil, nil
 	}
 	var projects []pnpmListProject
 	if err := json.Unmarshal([]byte(trimmed), &projects); err != nil {
 		// Older pnpm versions occasionally emit a single project object.
 		var single pnpmListProject
 		if singleErr := json.Unmarshal([]byte(trimmed), &single); singleErr != nil {
-			return nil, "", fmt.Errorf("parse pnpm list: %w", err)
+			return nil, "", nil, fmt.Errorf("parse pnpm list: %w", err)
 		}
 		projects = []pnpmListProject{single}
 	}
 	var (
-		pkgs []manager.Package
-		root string
+		pkgs     []manager.Package
+		root     string
+		depPaths = make(map[string]string)
 	)
 	for _, proj := range projects {
 		if root == "" && proj.Path != "" {
@@ -250,6 +281,9 @@ func parsePnpmInstalled(output string, managerID string) ([]manager.Package, str
 			name = strings.TrimSpace(name)
 			if name == "" {
 				continue
+			}
+			if p := strings.TrimSpace(dep.Path); p != "" {
+				depPaths[name] = p
 			}
 			pkgs = append(pkgs, manager.Package{
 				Name:      name,
@@ -262,7 +296,7 @@ func parsePnpmInstalled(output string, managerID string) ([]manager.Package, str
 	slices.SortFunc(pkgs, func(a, b manager.Package) int {
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
-	return pkgs, root, nil
+	return pkgs, root, depPaths, nil
 }
 
 type pnpmOutdatedEntry struct {
@@ -316,16 +350,23 @@ func nodeModulesDir(root string) string {
 	return filepath.Join(root, "node_modules")
 }
 
-func addDescriptions(pkgs []manager.Package, root string) {
+func addDescriptions(pkgs []manager.Package, root string, depPaths map[string]string) {
 	nm := nodeModulesDir(root)
-	if nm == "" {
-		return
-	}
 	for i := range pkgs {
 		if pkgs[i].Description != "" {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(nm, pkgs[i].Name, "package.json"))
+		pkgDir := ""
+		if depPaths != nil {
+			pkgDir = depPaths[pkgs[i].Name]
+		}
+		if pkgDir == "" && nm != "" {
+			pkgDir = filepath.Join(nm, pkgs[i].Name)
+		}
+		if pkgDir == "" {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(pkgDir, "package.json"))
 		if err != nil {
 			continue
 		}

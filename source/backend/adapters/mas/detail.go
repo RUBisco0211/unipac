@@ -65,7 +65,7 @@ func (a Adapter) Detail(pkg manager.Package) (manager.Detail, error) {
 		detail.Publisher = strings.TrimSpace(entry.SellerName)
 	}
 
-	if detail.Path == "" {
+	if detail.Path == "" && pkg.Installed {
 		if installed, found := a.findInstalledByID(appID); found {
 			detail.Path = normalizeAppPath(installed.Path)
 		}

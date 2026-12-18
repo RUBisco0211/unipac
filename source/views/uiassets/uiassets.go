@@ -26,20 +26,19 @@ var appIconData []byte
 // markCache decodes each file once; every lookup returns the same shared image.
 var markCache sync.Map
 
-var (
-	appLogoOnce sync.Once
-	appLogo     ui.ImageSource
-)
+var appLogo ui.ImageSource
 
-// AppLogo returns UniPac's own application icon, decoded once.
+func init() {
+	logo, err := ui.DecodeImage(appIconData)
+	if err != nil {
+		panic("uiassets: app icon does not decode: " + err.Error())
+	}
+	appLogo = logo
+}
+
+// AppLogo returns UniPac's own application icon, pre-decoded at package init
+// so view builders never parse image data on the UI thread.
 func AppLogo() ui.ImageSource {
-	appLogoOnce.Do(func() {
-		logo, err := ui.DecodeImage(appIconData)
-		if err != nil {
-			panic("uiassets: app icon does not decode: " + err.Error())
-		}
-		appLogo = logo
-	})
 	return appLogo
 }
 

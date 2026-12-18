@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
@@ -46,8 +47,10 @@ func Run(ctx context.Context, bin string, args []string, envs []string) (ExecRes
 
 // RunElevated executes bin with root privileges via `sudo -A` when the process
 // is not already running as root, so any elevation handler attached to ctx
-// answers the password prompt through SUDO_ASKPASS. Extra envs are forwarded
-// through /usr/bin/env so sudo's default env_reset does not strip them.
+// answers the password prompt through SUDO_ASKPASS. Extra envs and
+// unauthenticated proxy variables are forwarded through `env` so sudo's default
+// env_reset does not strip them; proxy URLs carrying userinfo credentials are
+// never placed into command arguments.
 func RunElevated(ctx context.Context, bin string, args []string, envs []string) (ExecResult, error) {
 	if os.Geteuid() == 0 {
 		return Run(ctx, bin, args, envs)
@@ -56,18 +59,32 @@ func RunElevated(ctx context.Context, bin string, args []string, envs []string) 
 	if err != nil {
 		return ExecResult{}, fmt.Errorf("locate sudo for elevated command: %w", err)
 	}
-	sudoArgs := make([]string, 0, len(envs)+len(args)+5)
+	forwarded := append([]string(nil), envs...)
+	if p := Proxy(); p != "" && !proxyHasCredentials(p) {
+		forwarded = append(forwarded, proxyEnvs(p)...)
+	}
+	sudoArgs := make([]string, 0, len(forwarded)+len(args)+5)
 	sudoArgs = append(sudoArgs, "-A", "--")
-	if len(envs) > 0 {
+	if len(forwarded) > 0 {
 		envBin, envErr := exec.LookPath("env")
-		if envErr == nil {
-			sudoArgs = append(sudoArgs, envBin)
-			sudoArgs = append(sudoArgs, envs...)
+		if envErr != nil {
+			return ExecResult{}, fmt.Errorf("locate env for elevated command: %w", envErr)
 		}
+		sudoArgs = append(sudoArgs, envBin)
+		sudoArgs = append(sudoArgs, forwarded...)
 	}
 	sudoArgs = append(sudoArgs, bin)
 	sudoArgs = append(sudoArgs, args...)
 	return Run(ctx, sudoBin, sudoArgs, envs)
+}
+
+func proxyHasCredentials(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		// If unparseable, fall back to checking for an '@' in the authority.
+		return strings.Contains(raw, "@")
+	}
+	return u.User != nil
 }
 
 func RunAllowExitCodes(ctx context.Context, bin string, args []string, envs []string, allowedExitCodes ...int) (ExecResult, error) {

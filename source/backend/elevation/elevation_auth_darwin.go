@@ -17,6 +17,8 @@ import (
 
 const (
 	laPolicyBiometrics  = 1 // LAPolicyDeviceOwnerAuthenticationWithBiometrics
+	laErrorUserCancel   = -2
+	laErrorSystemCancel = -4
 	keychainServiceName = "com.rubisco.unipac.sudo"
 	errSecItemNotFound  = -25300
 	errSecSuccess       = 0
@@ -48,6 +50,7 @@ var (
 	selStringWithUTF8     objc.SEL
 	selAutoreleasePoolNew objc.SEL
 	selDrain              objc.SEL
+	selCode               objc.SEL
 )
 
 func initLocalAuth() error {
@@ -69,6 +72,7 @@ func initLocalAuth() error {
 		selStringWithUTF8 = objc.RegisterName("stringWithUTF8String:")
 		selAutoreleasePoolNew = objc.RegisterName("new")
 		selDrain = objc.RegisterName("drain")
+		selCode = objc.RegisterName("code")
 	})
 	return laInitErr
 }
@@ -166,10 +170,18 @@ func AuthenticateBiometrics(ctx context.Context, reason string) error {
 		laCtx   objc.ID
 		started bool
 	)
-	resCh := make(chan bool, 1)
-	blk := objc.NewBlock(func(_ objc.Block, success bool, _ objc.ID) {
+	type laResult struct {
+		ok   bool
+		code int
+	}
+	resCh := make(chan laResult, 1)
+	blk := objc.NewBlock(func(_ objc.Block, success bool, nsErr objc.ID) {
+		var code int
+		if !success && nsErr != 0 {
+			code = objc.Send[int](nsErr, selCode)
+		}
 		select {
-		case resCh <- success:
+		case resCh <- laResult{ok: success, code: code}:
 		default:
 		}
 	})
@@ -195,9 +207,12 @@ func AuthenticateBiometrics(ctx context.Context, reason string) error {
 	defer laCtx.Send(selRelease)
 
 	select {
-	case ok := <-resCh:
-		if !ok {
-			return ErrCancelled
+	case res := <-resCh:
+		if !res.ok {
+			if res.code == laErrorUserCancel || res.code == laErrorSystemCancel {
+				return ErrCancelled
+			}
+			return fmt.Errorf("biometric authentication failed (code %d)", res.code)
 		}
 		return nil
 	case <-ctx.Done():

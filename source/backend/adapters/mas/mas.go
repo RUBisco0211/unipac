@@ -89,7 +89,7 @@ func (a Adapter) Search(keyword string) ([]manager.Package, error) {
 	if keyword == "" {
 		return nil, nil
 	}
-	res, err := util.Run(util.WithoutReporting(a.ctx), a.info.ExecPath, []string{"search", "--json", keyword}, masEnvs())
+	res, err := util.Run(util.WithoutReporting(a.ctx), a.info.ExecPath, []string{"search", "--json", "--", keyword}, masEnvs())
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +166,7 @@ func (a Adapter) findStoreByName(name string) (masStoreEntry, bool) {
 	if name == "" {
 		return masStoreEntry{}, false
 	}
-	res, err := util.Run(util.WithoutReporting(a.ctx), a.info.ExecPath, []string{"search", "--json", name}, masEnvs())
+	res, err := util.Run(util.WithoutReporting(a.ctx), a.info.ExecPath, []string{"search", "--json", "--", name}, masEnvs())
 	if err != nil {
 		return masStoreEntry{}, false
 	}
@@ -211,6 +211,9 @@ func masActionArgs(subcommand string, pkgs []manager.Package, dryRun bool) ([]st
 		id := masAppID(pkg)
 		if id == "" {
 			continue
+		}
+		if !isDigits(id) {
+			return nil, fmt.Errorf("invalid Mac App Store app ID %q for %s", id, subcommand)
 		}
 		args = append(args, id)
 		count++

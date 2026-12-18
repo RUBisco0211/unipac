@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -104,6 +105,9 @@ func TestPreflightLeavesTheVersionEmptyWhenItCannotProbe(t *testing.T) {
 }
 
 func TestPreflightWithCustomVersionArgs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell script fixture")
+	}
 	script := filepath.Join(t.TempDir(), "fake-go")
 	body := "#!/bin/sh\nif [ \"$1\" != \"version\" ]; then exit 2; fi\necho 'go version go1.27.4 darwin/arm64'\n"
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {

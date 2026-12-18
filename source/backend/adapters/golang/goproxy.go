@@ -48,7 +48,7 @@ func resolveProxyBase(goproxy string) string {
 		if entry == "" {
 			continue
 		}
-		if strings.EqualFold(entry, "off") {
+		if strings.EqualFold(entry, "off") || strings.EqualFold(entry, "direct") {
 			return ""
 		}
 		if strings.HasPrefix(entry, "https://") || strings.HasPrefix(entry, "http://") {
@@ -58,18 +58,23 @@ func resolveProxyBase(goproxy string) string {
 	return ""
 }
 
-// isPrivateModule reports whether modPath matches any comma-separated prefix
-// pattern in GOPRIVATE or GONOPROXY (mirroring Go's module.MatchPrefixPatterns).
+// isPrivateModule reports whether modPath should bypass the module proxy
+// according to Go's GONOPROXY / GOPRIVATE rules. Go sets GONOPROXY from
+// GOPRIVATE by default; an explicit GONOPROXY (including "none"/"off") takes
+// precedence over GOPRIVATE.
 func isPrivateModule(modPath, goprivate, gonoproxy string) bool {
-	if matchPrefixPatterns(gonoproxy, modPath) {
-		return true
+	if trimmed := strings.TrimSpace(gonoproxy); trimmed != "" {
+		if strings.EqualFold(trimmed, "none") || strings.EqualFold(trimmed, "off") {
+			return false
+		}
+		return matchPrefixPatterns(trimmed, modPath)
 	}
 	return matchPrefixPatterns(goprivate, modPath)
 }
 
 func matchPrefixPatterns(globs, target string) bool {
 	for _, pattern := range strings.Split(globs, ",") {
-		pattern = strings.TrimSpace(pattern)
+		pattern = strings.TrimSuffix(strings.TrimSpace(pattern), "/")
 		if pattern == "" {
 			continue
 		}
@@ -128,9 +133,44 @@ func isNewerVersion(installed, latest string) bool {
 		if a.prerelease == "" && b.prerelease != "" {
 			return false
 		}
-		return b.prerelease > a.prerelease
+		return comparePrerelease(b.prerelease, a.prerelease) > 0
 	}
 	return true
+}
+
+// comparePrerelease compares two SemVer 2.0.0 prerelease strings dot-segment by
+// dot-segment: numeric identifiers compare as integers, non-numeric identifiers
+// compare lexically, and numeric identifiers sort lower than non-numeric ones.
+func comparePrerelease(a, b string) int {
+	pa := strings.Split(a, ".")
+	pb := strings.Split(b, ".")
+	for i := 0; i < len(pa) && i < len(pb); i++ {
+		if pa[i] == pb[i] {
+			continue
+		}
+		na, errA := strconv.Atoi(pa[i])
+		nb, errB := strconv.Atoi(pb[i])
+		switch {
+		case errA == nil && errB == nil:
+			if na < nb {
+				return -1
+			}
+			return 1
+		case errA == nil && errB != nil:
+			return -1
+		case errA != nil && errB == nil:
+			return 1
+		default:
+			return strings.Compare(pa[i], pb[i])
+		}
+	}
+	if len(pa) < len(pb) {
+		return -1
+	}
+	if len(pa) > len(pb) {
+		return 1
+	}
+	return 0
 }
 
 type semverCore struct {

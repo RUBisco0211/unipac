@@ -238,10 +238,16 @@ func (reg *Registry) GetInstalledPackages() (pkgs []manager.Package, reliable bo
 func (reg *Registry) mergeOutdatedPackages(pkgs []manager.Package, list []manager.Adapter) []manager.Package {
 	index := make(map[string]int, len(pkgs))
 	fullIndex := make(map[string]int, len(pkgs))
+	fullAmbiguous := make(map[string]bool)
 	for i, pkg := range pkgs {
 		index[packageKey(pkg.Manager, pkg.Name)] = i
 		if pkg.Fullname != "" {
-			fullIndex[packageKey(pkg.Manager, pkg.Fullname)] = i
+			fk := packageKey(pkg.Manager, pkg.Fullname)
+			if _, exists := fullIndex[fk]; exists {
+				fullAmbiguous[fk] = true
+			} else {
+				fullIndex[fk] = i
+			}
 		}
 	}
 
@@ -258,15 +264,12 @@ func (reg *Registry) mergeOutdatedPackages(pkgs []manager.Package, list []manage
 			item.Manager = adp.Info().ID
 			item.Installed = true
 			item.Outdated = true
-			var (
-				pos int
-				ok  bool
-			)
-			if item.Fullname != "" {
-				pos, ok = fullIndex[packageKey(item.Manager, item.Fullname)]
-			}
-			if !ok {
-				pos, ok = index[packageKey(item.Manager, item.Name)]
+			pos, ok := index[packageKey(item.Manager, item.Name)]
+			if !ok && item.Fullname != "" {
+				fk := packageKey(item.Manager, item.Fullname)
+				if !fullAmbiguous[fk] {
+					pos, ok = fullIndex[fk]
+				}
 			}
 			if !ok {
 				// The installed list is the inventory. An outdated entry it does

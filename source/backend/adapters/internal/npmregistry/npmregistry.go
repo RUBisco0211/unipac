@@ -80,11 +80,13 @@ func Detail(ctx context.Context, name, version string) (manager.Detail, error) {
 	detail := detailOf(latest, name)
 
 	// The installed version's own entry, when it is not the newest: its license
-	// and author are what this copy is under.
+	// and author are what this copy is under. Keep the caller's installed
+	// version even if the version-specific metadata lookup fails.
 	if version != "" && version != latest.Version {
+		detail.Version = version
 		var installed manifest
 		if err := util.GetJSON(ctx, client, Base+"/"+registryPath(name)+"/"+version, &installed); err == nil {
-			detail.Version = installed.Version
+			detail.Version = cmp.Or(installed.Version, version)
 			detail.License = cmp.Or(installed.License, detail.License)
 			detail.Publisher = cmp.Or(publisher(installed), detail.Publisher)
 		}

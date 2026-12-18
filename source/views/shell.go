@@ -701,10 +701,11 @@ func (u *UI) resolveElevation(ownerID uint64, d elevationDecision) {
 	}
 }
 
-// handleElevation prefers native Touch ID backed by the OS Keychain when a
-// password was previously saved, and otherwise restores the main window, shows
-// the in-app notice dialog, and hands off to the OS password prompt. Runs off
-// the UI thread.
+// handleElevation always restores the main window and shows the in-app
+// confirmation dialog first; after approval it prefers Touch ID backed by the
+// OS Keychain when a password was previously saved, falling back to the OS
+// password prompt when biometrics fail or fallback is requested. Runs off the
+// UI thread.
 func (u *UI) handleElevation(dispatch func(func()), ctx context.Context, req elevation.Request) (string, error) {
 	select {
 	case u.elevationGate <- struct{}{}:
