@@ -15,7 +15,7 @@ func TestAdapterMetadataAndCapabilities(t *testing.T) {
 	adp := NewAdapter(context.Background())
 	info := adp.Info()
 
-	if info.ID != "mas" || info.Name != "Mac App Store" || info.ExecName != "mas" {
+	if info.ID != "mas" || info.Name != "mas" || info.ExecName != "mas" {
 		t.Fatalf("unexpected info: %+v", info)
 	}
 	caps := info.Capabilities

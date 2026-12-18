@@ -21,7 +21,7 @@ func NewAdapter(ctx context.Context) manager.Adapter {
 		ctx: ctx,
 		info: &manager.Info{
 			ID:       "mas",
-			Name:     "Mac App Store",
+			Name:     "mas",
 			Website:  "https://github.com/mas-cli/mas",
 			ExecName: "mas",
 			Capabilities: *manager.

@@ -20,7 +20,7 @@ func NewAdapter(ctx context.Context) manager.Adapter {
 		ctx: ctx,
 		info: &manager.Info{
 			ID:       "pip",
-			Name:     "Pip",
+			Name:     "pip",
 			Website:  "https://pip.pypa.io",
 			ExecName: "pip3",
 			Capabilities: *manager.
