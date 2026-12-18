@@ -589,7 +589,7 @@ func (a *App) PackageDetail(pkg manager.Package) (manager.Detail, error) {
 		pkgID = registry.Instance.PackageID(pkg)
 	}
 	if cache.Default != nil {
-		if detail, fresh, err := cache.Default.PackageDetail(pkg.Manager, pkgID, pkg.Version); err == nil && fresh {
+		if detail, fresh, err := cache.Default.PackageDetail(pkg.Manager, pkgID, pkg.Fullname, pkg.Version); err == nil && fresh {
 			return detail, nil
 		}
 	}
@@ -600,7 +600,7 @@ func (a *App) PackageDetail(pkg manager.Package) (manager.Detail, error) {
 		return detail, err
 	}
 	if cache.Default != nil {
-		if saveErr := cache.Default.SavePackageDetail(pkg.Manager, pkgID, pkg.Version, detail); saveErr != nil {
+		if saveErr := cache.Default.SavePackageDetail(pkg.Manager, pkgID, pkg.Fullname, pkg.Version, detail); saveErr != nil {
 			slog.WarnContext(a.ctx, "could not keep the package detail", "manager", pkg.Manager, "package", pkg.Name, "error", saveErr)
 		}
 	}

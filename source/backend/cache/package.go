@@ -90,7 +90,9 @@ func (m *Cache) migrateToIDPrimaryKey() (err error) {
 		(id, name, fullname, version, latest_version, manager, installed, outdated, description, detail, detail_fetched_at)
 		SELECT
 			CASE WHEN manager = 'mas' AND fullname IS NOT NULL AND TRIM(fullname) != '' THEN TRIM(fullname) ELSE name END,
-			name, COALESCE(fullname, ''), version, COALESCE(latest_version, ''), manager, installed, outdated, COALESCE(description, ''), detail, detail_fetched_at
+			name,
+			CASE WHEN manager = 'mas' THEN TRIM(COALESCE(fullname, '')) ELSE COALESCE(fullname, '') END,
+			version, COALESCE(latest_version, ''), manager, installed, outdated, COALESCE(description, ''), detail, detail_fetched_at
 		FROM installed_package_cache_v1
 		ORDER BY COALESCE(detail_fetched_at, 0) ASC`); err != nil {
 		return err
@@ -197,13 +199,14 @@ func (m *Cache) UpdateCache(pkgs []manager.Package) (err error) {
 
 // PackageDetail is the page kept for a package, and whether it is fresh enough to
 // show without reading it again.
-func (m *Cache) PackageDetail(managerID, pkgID, version string) (manager.Detail, bool, error) {
+func (m *Cache) PackageDetail(managerID, pkgID, fullname, version string) (manager.Detail, bool, error) {
 	var row struct {
 		Detail    *string `db:"detail"`
 		FetchedAt *int64  `db:"detail_fetched_at"`
 	}
 	err := m.db.GetContext(m.ctx, &row, `SELECT detail, detail_fetched_at FROM installed_package_cache
-		WHERE id = ? AND manager = ? AND version = ?`, pkgID, managerID, version)
+		WHERE id = ? AND manager = ? AND version = ? AND COALESCE(fullname, '') = ?`,
+		pkgID, managerID, version, fullname)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return manager.Detail{}, false, nil
@@ -227,7 +230,7 @@ func (m *Cache) PackageDetail(managerID, pkgID, version string) (manager.Detail,
 // while the version is the same. The page's summary also becomes the row's
 // description when the listing that wrote the row had none: npm, bun, cargo and
 // pip print names and versions, so their rows are described from the page.
-func (m *Cache) SavePackageDetail(managerID, pkgID, version string, detail manager.Detail) error {
+func (m *Cache) SavePackageDetail(managerID, pkgID, fullname, version string, detail manager.Detail) error {
 	data, err := json.Marshal(detail)
 	if err != nil {
 		return err
@@ -235,8 +238,8 @@ func (m *Cache) SavePackageDetail(managerID, pkgID, version string, detail manag
 	_, err = m.db.ExecContext(m.ctx, `UPDATE installed_package_cache SET
 			detail = ?, detail_fetched_at = ?,
 			description = CASE WHEN description IS NULL OR description = '' THEN ? ELSE description END
-		WHERE id = ? AND manager = ? AND version = ?`,
-		string(data), time.Now().Unix(), detail.Summary, pkgID, managerID, version)
+		WHERE id = ? AND manager = ? AND version = ? AND COALESCE(fullname, '') = ?`,
+		string(data), time.Now().Unix(), detail.Summary, pkgID, managerID, version, fullname)
 	return err
 }
 

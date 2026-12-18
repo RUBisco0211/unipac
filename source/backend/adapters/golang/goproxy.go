@@ -117,7 +117,7 @@ func fetchLatestVersion(ctx context.Context, proxyBases []string, modPath string
 			if version := strings.TrimSpace(doc.Version); version != "" {
 				return version, nil
 			}
-			lastErr = fmt.Errorf("empty version from %s", url)
+			lastErr = fmt.Errorf("empty version from %s", util.RedactURL(url))
 			continue
 		}
 		lastErr = err
