@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -100,5 +101,24 @@ func TestPreflightLeavesTheVersionEmptyWhenItCannotProbe(t *testing.T) {
 	}
 	if adp.Info().Version != "" {
 		t.Fatalf("version = %q, want none", adp.Info().Version)
+	}
+}
+
+func TestPreflightWithCustomVersionArgs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell script fixture")
+	}
+	script := filepath.Join(t.TempDir(), "fake-go")
+	body := "#!/bin/sh\nif [ \"$1\" != \"version\" ]; then exit 2; fi\necho 'go version go1.27.4 darwin/arm64'\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatalf("write fake go: %v", err)
+	}
+	adp := &testAdapter{info: &Info{ID: "go", ExecName: "go", ExecPath: script}}
+
+	if err := PreflightWithArgs(adp, context.Background(), []string{"version"}); err != nil {
+		t.Fatalf("PreflightWithArgs: %v", err)
+	}
+	if adp.Info().Version != "1.27.4" {
+		t.Fatalf("version = %q, want 1.27.4", adp.Info().Version)
 	}
 }

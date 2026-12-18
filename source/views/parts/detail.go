@@ -69,7 +69,7 @@ func (p *PackagePage) Loading() {
 // user must fix.
 func (p *PackagePage) Apply(pkg manager.Package, detail manager.Detail, err error) {
 	p.ensure()
-	if p.pkg.Manager != pkg.Manager || p.pkg.Name != pkg.Name {
+	if p.pkg.Key() != pkg.Key() {
 		return
 	}
 	p.loading.Set(false)

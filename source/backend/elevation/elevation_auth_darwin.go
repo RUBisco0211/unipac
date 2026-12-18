@@ -1,6 +1,6 @@
 //go:build darwin
 
-package util
+package elevation
 
 import (
 	"context"
@@ -17,6 +17,8 @@ import (
 
 const (
 	laPolicyBiometrics  = 1 // LAPolicyDeviceOwnerAuthenticationWithBiometrics
+	laErrorUserCancel   = -2
+	laErrorSystemCancel = -4
 	keychainServiceName = "com.rubisco.unipac.sudo"
 	errSecItemNotFound  = -25300
 	errSecSuccess       = 0
@@ -48,6 +50,7 @@ var (
 	selStringWithUTF8     objc.SEL
 	selAutoreleasePoolNew objc.SEL
 	selDrain              objc.SEL
+	selCode               objc.SEL
 )
 
 func initLocalAuth() error {
@@ -69,6 +72,7 @@ func initLocalAuth() error {
 		selStringWithUTF8 = objc.RegisterName("stringWithUTF8String:")
 		selAutoreleasePoolNew = objc.RegisterName("new")
 		selDrain = objc.RegisterName("drain")
+		selCode = objc.RegisterName("code")
 	})
 	return laInitErr
 }
@@ -154,22 +158,30 @@ func BiometricsAvailable() bool {
 // Cancelling ctx dismisses the sheet via LAContext.invalidate.
 func AuthenticateBiometrics(ctx context.Context, reason string) error {
 	if err := initLocalAuth(); err != nil {
-		return ErrElevationUnsupported
+		return ErrUnsupported
 	}
 	cls := objc.GetClass("LAContext")
 	nsStrCls := objc.GetClass("NSString")
 	if cls == 0 || nsStrCls == 0 {
-		return ErrElevationUnsupported
+		return ErrUnsupported
 	}
 
 	var (
 		laCtx   objc.ID
 		started bool
 	)
-	resCh := make(chan bool, 1)
-	blk := objc.NewBlock(func(_ objc.Block, success bool, _ objc.ID) {
+	type laResult struct {
+		ok   bool
+		code int
+	}
+	resCh := make(chan laResult, 1)
+	blk := objc.NewBlock(func(_ objc.Block, success bool, nsErr objc.ID) {
+		var code int
+		if !success && nsErr != 0 {
+			code = objc.Send[int](nsErr, selCode)
+		}
 		select {
-		case resCh <- success:
+		case resCh <- laResult{ok: success, code: code}:
 		default:
 		}
 	})
@@ -190,14 +202,17 @@ func AuthenticateBiometrics(ctx context.Context, reason string) error {
 		started = true
 	})
 	if !started {
-		return ErrElevationUnsupported
+		return ErrUnsupported
 	}
 	defer laCtx.Send(selRelease)
 
 	select {
-	case ok := <-resCh:
-		if !ok {
-			return ErrElevationCancelled
+	case res := <-resCh:
+		if !res.ok {
+			if res.code == laErrorUserCancel || res.code == laErrorSystemCancel {
+				return ErrCancelled
+			}
+			return fmt.Errorf("biometric authentication failed (code %d)", res.code)
 		}
 		return nil
 	case <-ctx.Done():
@@ -213,27 +228,27 @@ func currentAccountName() string {
 	return "default"
 }
 
-// HasSavedElevationPassword reports whether a saved administrator password
-// exists in the user's macOS login Keychain without reading its secret bytes.
-func HasSavedElevationPassword() bool {
+// HasSavedPassword reports whether a saved administrator password exists in the
+// user's macOS login Keychain without reading its secret bytes.
+func HasSavedPassword() bool {
 	return hasKeychainPassword(keychainServiceName, currentAccountName())
 }
 
-// LoadSavedElevationPassword reads the saved administrator password from the
-// user's macOS login Keychain. Callers must gate this behind biometric auth.
-func LoadSavedElevationPassword() (string, error) {
+// LoadSavedPassword reads the saved administrator password from the user's
+// macOS login Keychain. Callers must gate this behind biometric auth.
+func LoadSavedPassword() (string, error) {
 	return loadKeychainPassword(keychainServiceName, currentAccountName())
 }
 
-// SaveElevationPassword stores or updates the administrator password in the
-// user's macOS login Keychain.
-func SaveElevationPassword(password string) error {
+// SavePassword stores or updates the administrator password in the user's macOS
+// login Keychain.
+func SavePassword(password string) error {
 	return saveKeychainPassword(keychainServiceName, currentAccountName(), password)
 }
 
-// DeleteSavedElevationPassword removes any saved administrator password from
-// the user's macOS login Keychain.
-func DeleteSavedElevationPassword() error {
+// DeleteSavedPassword removes any saved administrator password from the user's
+// macOS login Keychain.
+func DeleteSavedPassword() error {
 	return deleteKeychainPassword(keychainServiceName, currentAccountName())
 }
 

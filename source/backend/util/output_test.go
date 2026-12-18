@@ -23,3 +23,15 @@ func TestStripANSILeavesPlainTextAlone(t *testing.T) {
 		t.Fatalf("StripANSI = %q, want %q", got, text)
 	}
 }
+
+func TestFormatCommandRedactsCredentials(t *testing.T) {
+	got := FormatCommand("env", []string{
+		"HTTP_PROXY=http://alice:secret@proxy.example:3128",
+		"HTTPS_PROXY=http://127.0.0.1:7890",
+		"mas",
+	})
+	want := "env HTTP_PROXY=http://REDACTED@proxy.example:3128 HTTPS_PROXY=http://127.0.0.1:7890 mas"
+	if got != want {
+		t.Fatalf("FormatCommand = %q, want %q", got, want)
+	}
+}

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/RUBisco0211/unipac/source/backend/adapters/pymeta"
+	"github.com/RUBisco0211/unipac/source/backend/adapters/internal/pymeta"
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
 	"github.com/RUBisco0211/unipac/source/backend/util"
 )
@@ -20,7 +20,7 @@ func NewAdapter(ctx context.Context) manager.Adapter {
 		ctx: ctx,
 		info: &manager.Info{
 			ID:       "pipx",
-			Name:     "Pipx",
+			Name:     "pipx",
 			Website:  "https://pipx.pypa.io",
 			ExecName: "pipx",
 			Capabilities: *manager.

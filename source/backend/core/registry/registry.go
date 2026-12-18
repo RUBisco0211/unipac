@@ -222,7 +222,7 @@ func (reg *Registry) GetInstalledPackages() (pkgs []manager.Package, reliable bo
 				return pkgs, nil
 			}
 			succeeded.Add(1)
-			return pkgs, nil
+			return normalizePackages(adp, pkgs), nil
 		})
 	}
 	pkgs, err = util.CollectParallel(reg.ctx, collectTasks...)
@@ -238,7 +238,7 @@ func (reg *Registry) GetInstalledPackages() (pkgs []manager.Package, reliable bo
 func (reg *Registry) mergeOutdatedPackages(pkgs []manager.Package, list []manager.Adapter) []manager.Package {
 	index := make(map[string]int, len(pkgs))
 	for i, pkg := range pkgs {
-		index[packageKey(pkg.Manager, pkg.Name)] = i
+		index[pkg.Key()] = i
 	}
 
 	for _, adp := range list {
@@ -251,11 +251,10 @@ func (reg *Registry) mergeOutdatedPackages(pkgs []manager.Package, list []manage
 			continue
 		}
 		for _, item := range outdated {
-			item.Manager = adp.Info().ID
+			item = normalizePackage(adp, item)
 			item.Installed = true
 			item.Outdated = true
-			key := packageKey(item.Manager, item.Name)
-			pos, ok := index[key]
+			pos, ok := index[item.Key()]
 			if !ok {
 				// The installed list is the inventory. An outdated entry it does
 				// not have would be a row with no version and no description,
@@ -318,7 +317,7 @@ func (reg *Registry) SearchPackages(keyword string, managerIDs []string) (manage
 				truncated.Store(true)
 				pkgs = pkgs[:manager.MaxSearchResults]
 			}
-			return pkgs, nil
+			return normalizePackages(adp, pkgs), nil
 		})
 	}
 	pkgs, err := util.CollectParallel(reg.ctx, collectTasks...)
@@ -326,6 +325,17 @@ func (reg *Registry) SearchPackages(keyword string, managerIDs []string) (manage
 		return manager.SearchResult{}, err
 	}
 	return manager.SearchResult{Packages: pkgs, Truncated: truncated.Load()}, nil
+}
+
+// PackageID returns the adapter-scoped canonical identifier for pkg.
+func (reg *Registry) PackageID(pkg manager.Package) string {
+	reg.mu.RLock()
+	adp := reg.adapters[pkg.Manager]
+	reg.mu.RUnlock()
+	if adp == nil {
+		return pkg.CanonicalID()
+	}
+	return manager.PackageID(adp, pkg)
 }
 
 // PackageDetail is what a package's own page says about it: the adapter reads it
@@ -338,7 +348,7 @@ func (reg *Registry) PackageDetail(managerID string, pkg manager.Package) (manag
 	if err != nil {
 		return manager.Detail{Name: pkg.Name, Version: pkg.Version}, err
 	}
-	pkg.Manager = managerID
+	pkg = normalizePackage(adp, pkg)
 	return adp.Detail(pkg)
 }
 
@@ -349,7 +359,7 @@ func (reg *Registry) ListPackageVersions(managerID string, pkg manager.Package) 
 	if err != nil {
 		return nil, err
 	}
-	pkg.Manager = managerID
+	pkg = normalizePackage(adp, pkg)
 	return adp.ListVersions(pkg)
 }
 
@@ -360,7 +370,7 @@ func (reg *Registry) InstallPackages(ctx context.Context, managerID string, pkgs
 	if err != nil {
 		return manager.ErrorResult(err.Error()), nil
 	}
-	return bindActionContext(adp, ctx).Install(normalizeTargets(managerID, pkgs), opt)
+	return bindActionContext(adp, ctx).Install(normalizePackages(adp, pkgs), opt)
 }
 
 func (reg *Registry) UninstallPackages(ctx context.Context, managerID string, pkgs []manager.Package, opt manager.ActionOptions) (manager.ActionResult, error) {
@@ -370,7 +380,7 @@ func (reg *Registry) UninstallPackages(ctx context.Context, managerID string, pk
 	if err != nil {
 		return manager.ErrorResult(err.Error()), nil
 	}
-	return bindActionContext(adp, ctx).Uninstall(normalizeTargets(managerID, pkgs), opt)
+	return bindActionContext(adp, ctx).Uninstall(normalizePackages(adp, pkgs), opt)
 }
 
 func (reg *Registry) UpdatePackages(ctx context.Context, managerID string, pkgs []manager.Package, opt manager.ActionOptions) (manager.ActionResult, error) {
@@ -380,7 +390,7 @@ func (reg *Registry) UpdatePackages(ctx context.Context, managerID string, pkgs 
 	if err != nil {
 		return manager.ErrorResult(err.Error()), nil
 	}
-	return bindActionContext(adp, ctx).Update(normalizeTargets(managerID, pkgs), opt)
+	return bindActionContext(adp, ctx).Update(normalizePackages(adp, pkgs), opt)
 }
 
 // bindActionContext hands the adapter the action's context, when it can take
@@ -396,15 +406,16 @@ func bindActionContext(adp manager.Adapter, ctx context.Context) manager.Adapter
 	return adp
 }
 
-func normalizeTargets(managerID string, pkgs []manager.Package) []manager.Package {
-	normalized := make([]manager.Package, 0, len(pkgs))
-	for _, pkg := range pkgs {
-		pkg.Manager = managerID
-		normalized = append(normalized, pkg)
-	}
-	return normalized
+func normalizePackage(adp manager.Adapter, pkg manager.Package) manager.Package {
+	pkg.Manager = adp.Info().ID
+	pkg.ID = manager.PackageID(adp, pkg)
+	return pkg
 }
 
-func packageKey(managerID string, name string) string {
-	return managerID + ":" + name
+func normalizePackages(adp manager.Adapter, pkgs []manager.Package) []manager.Package {
+	normalized := make([]manager.Package, 0, len(pkgs))
+	for _, pkg := range pkgs {
+		normalized = append(normalized, normalizePackage(adp, pkg))
+	}
+	return normalized
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -63,5 +64,32 @@ func TestHTTPClientFollowsTheProxy(t *testing.T) {
 	}
 	if got, want := u.String(), "http://127.0.0.1:7890"; got != want {
 		t.Errorf("proxy = %q, want %q", got, want)
+	}
+}
+
+// URL credentials must never leak into returned errors or logs.
+func TestGetJSONRedactsCredentialsInErrors(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+
+	authURL := strings.Replace(server.URL, "http://", "http://alice:top-secret@", 1)
+	var out any
+	err := GetJSON(context.Background(), HTTPClient(), authURL, &out)
+	if err == nil {
+		t.Fatal("expected 503 error")
+	}
+	if strings.Contains(err.Error(), "top-secret") || strings.Contains(err.Error(), "alice") {
+		t.Errorf("503 error leaked credentials: %v", err)
+	}
+
+	server.Close()
+	err = GetJSON(context.Background(), HTTPClient(), authURL, &out)
+	if err == nil {
+		t.Fatal("expected transport error against closed server")
+	}
+	if strings.Contains(err.Error(), "top-secret") || strings.Contains(err.Error(), "alice") {
+		t.Errorf("transport error leaked credentials: %v", err)
 	}
 }

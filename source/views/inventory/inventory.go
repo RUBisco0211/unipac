@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
+	"github.com/RUBisco0211/unipac/source/backend/elevation"
 	"github.com/RUBisco0211/unipac/source/backend/tasks"
-	"github.com/RUBisco0211/unipac/source/backend/util"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -28,9 +28,9 @@ type Service interface {
 	ClearTaskHistory() error
 	// ListPackageVersions is every version a manager published for a package,
 	// oldest first, for the managers that advertise ListVersions.
-	ListPackageVersions(managerID string, name string) ([]string, error)
+	ListPackageVersions(pkg manager.Package) ([]string, error)
 	// PackageDetail is what a package's own page says about it.
-	PackageDetail(managerID, name, version string) (manager.Detail, error)
+	PackageDetail(pkg manager.Package) (manager.Detail, error)
 	InstallPackage(pkg manager.Package, opt manager.ActionOptions) (manager.ActionResult, error)
 	UpdatePackage(pkg manager.Package, opt manager.ActionOptions) (manager.ActionResult, error)
 	UninstallPackage(pkg manager.Package, opt manager.ActionOptions) (manager.ActionResult, error)
@@ -90,7 +90,7 @@ type Service interface {
 	SetTaskListener(fn func())
 	// SetElevationHandler registers the handler called when any package action
 	// requests administrator privileges. It is called off the UI thread.
-	SetElevationHandler(fn util.ElevationHandler)
+	SetElevationHandler(fn elevation.Handler)
 	UnfinishedTasks() int
 	CancelTask(id string) error
 	StopTasks()
@@ -380,7 +380,7 @@ func (d *Data) Describe(pkg manager.Package, description string) {
 // InstalledVersion is the version the inventory holds for a package, and false
 // when it holds none. A search result is not installed by definition, so the
 // search page asks this instead.
-func (d *Data) InstalledVersion(managerID, name string) (string, bool) {
+func (d *Data) InstalledVersion(managerID, pkgID string) (string, bool) {
 	if d.installedVersion != d.Version {
 		d.installedVersions = make(map[string]string, len(d.Rows))
 		for _, pkg := range d.Rows {
@@ -388,14 +388,14 @@ func (d *Data) InstalledVersion(managerID, name string) (string, bool) {
 		}
 		d.installedVersion = d.Version
 	}
-	version, ok := d.installedVersions[managerID+":"+name]
+	version, ok := d.installedVersions[managerID+":"+pkgID]
 	return version, ok
 }
 
 // SearchMark says what a search result is relative to the inventory, which is
 // what tells an installed package from one that has a newer version.
 func (d *Data) SearchMark(pkg manager.Package) Mark {
-	have, installed := d.InstalledVersion(pkg.Manager, pkg.Name)
+	have, installed := d.InstalledVersion(pkg.Manager, pkg.CanonicalID())
 	switch {
 	case !installed:
 		return MarkNone
@@ -410,7 +410,7 @@ func (d *Data) SearchMark(pkg manager.Package) Mark {
 
 // Key identifies a package across managers.
 func Key(pkg manager.Package) string {
-	return pkg.Manager + ":" + pkg.Name
+	return pkg.Key()
 }
 
 // Matches reports whether a package matches query, which is compared

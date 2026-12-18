@@ -21,7 +21,7 @@ func NewAdapter(ctx context.Context) manager.Adapter {
 		ctx: ctx,
 		info: &manager.Info{
 			ID:       "npm",
-			Name:     "NPM",
+			Name:     "npm",
 			Website:  "https://www.npmjs.com",
 			ExecName: "npm",
 			Capabilities: *manager.

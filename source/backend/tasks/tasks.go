@@ -63,7 +63,9 @@ var (
 type Target struct {
 	ManagerID   string
 	ManagerName string
+	PackageID   string
 	Name        string
+	Fullname    string
 	// Version is the version before the operation: the installed version for
 	// an update or uninstall, empty for an install.
 	Version string
@@ -94,7 +96,9 @@ type Snapshot struct {
 	State       State
 	ManagerID   string
 	ManagerName string
+	PackageID   string
 	Package     string
+	Fullname    string
 	Version     string
 	NewVersion  string
 	Command     string
@@ -106,6 +110,15 @@ type Snapshot struct {
 	// OutputSeq is the number of console lines the task has produced. The page
 	// uses it to reload the selected console only when it changed.
 	OutputSeq int
+}
+
+// CanonicalPackageID returns the manager-scoped package ID for this task,
+// falling back to Package for tasks persisted before PackageID existed.
+func (s Snapshot) CanonicalPackageID() string {
+	if s.PackageID != "" {
+		return s.PackageID
+	}
+	return s.Package
 }
 
 const (
@@ -342,7 +355,9 @@ func (m *Manager) Begin(ctx context.Context, kind Kind, target Target) *Task {
 			State:       StateQueued,
 			ManagerID:   target.ManagerID,
 			ManagerName: target.ManagerName,
+			PackageID:   target.PackageID,
 			Package:     target.Name,
+			Fullname:    target.Fullname,
 			Version:     target.Version,
 			NewVersion:  target.NewVersion,
 			StartedAt:   task.started.UnixNano(),
@@ -797,7 +812,9 @@ func (t *Task) snapshot() Snapshot {
 		State:       t.state,
 		ManagerID:   t.target.ManagerID,
 		ManagerName: t.target.ManagerName,
+		PackageID:   t.target.PackageID,
 		Package:     t.target.Name,
+		Fullname:    t.target.Fullname,
 		Version:     t.target.Version,
 		NewVersion:  t.target.NewVersion,
 		Command:     strings.Join(t.commands, "\n"),

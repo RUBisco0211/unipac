@@ -6,11 +6,14 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
 	"strings"
 	"sync"
+
+	"github.com/RUBisco0211/unipac/source/backend/elevation"
 )
 
 type ExecResult struct {
@@ -42,14 +45,54 @@ func Run(ctx context.Context, bin string, args []string, envs []string) (ExecRes
 	return RunAllowExitCodes(ctx, bin, args, envs, 0)
 }
 
-func RunAllowExitCodes(ctx context.Context, bin string, args []string, envs []string, allowedExitCodes ...int) (ExecResult, error) {
-	if elev, ok := elevationFrom(ctx); ok {
-		srv, err := startAskpass(ctx, elev)
-		if err != nil {
-			return ExecResult{}, fmt.Errorf("prepare privilege elevation: %w", err)
+// RunElevated executes bin with root privileges via `sudo -A` when the process
+// is not already running as root, so any elevation handler attached to ctx
+// answers the password prompt through SUDO_ASKPASS. Extra envs and
+// unauthenticated proxy variables are forwarded through `env` so sudo's default
+// env_reset does not strip them; proxy URLs carrying userinfo credentials are
+// never placed into command arguments.
+func RunElevated(ctx context.Context, bin string, args []string, envs []string) (ExecResult, error) {
+	if os.Geteuid() == 0 {
+		return Run(ctx, bin, args, envs)
+	}
+	sudoBin, err := exec.LookPath("sudo")
+	if err != nil {
+		return ExecResult{}, fmt.Errorf("locate sudo for elevated command: %w", err)
+	}
+	forwarded := append([]string(nil), envs...)
+	if p := Proxy(); p != "" && !proxyHasCredentials(p) {
+		forwarded = append(forwarded, proxyEnvs(p)...)
+	}
+	sudoArgs := make([]string, 0, len(forwarded)+len(args)+5)
+	sudoArgs = append(sudoArgs, "-A", "--")
+	if len(forwarded) > 0 {
+		envBin, envErr := exec.LookPath("env")
+		if envErr != nil {
+			return ExecResult{}, fmt.Errorf("locate env for elevated command: %w", envErr)
 		}
+		sudoArgs = append(sudoArgs, envBin)
+		sudoArgs = append(sudoArgs, forwarded...)
+	}
+	sudoArgs = append(sudoArgs, bin)
+	sudoArgs = append(sudoArgs, args...)
+	return Run(ctx, sudoBin, sudoArgs, envs)
+}
+
+func proxyHasCredentials(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		// If unparseable, fall back to checking for an '@' in the authority.
+		return strings.Contains(raw, "@")
+	}
+	return u.User != nil
+}
+
+func RunAllowExitCodes(ctx context.Context, bin string, args []string, envs []string, allowedExitCodes ...int) (ExecResult, error) {
+	if srv, err := elevation.StartAskpass(ctx); err != nil {
+		return ExecResult{}, fmt.Errorf("prepare privilege elevation: %w", err)
+	} else if srv != nil {
 		defer srv.Close()
-		envs = append(append([]string(nil), envs...), "SUDO_ASKPASS="+srv.scriptPath)
+		envs = append(append([]string(nil), envs...), "SUDO_ASKPASS="+srv.ScriptPath())
 	}
 
 	cmd := exec.CommandContext(ctx, bin, args...)

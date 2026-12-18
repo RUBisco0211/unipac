@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/RUBisco0211/unipac/source/backend/elevation"
 )
 
 // EventKind separates the start of a command from a line it prints.
@@ -33,13 +35,11 @@ type Event struct {
 // the calls an adapter makes to find out what to run, not for the command the
 // user asked for: a task's console shows that command, not the probes around it.
 func WithoutReporting(ctx context.Context) context.Context {
-	if reporterFrom(ctx) == nil {
-		if _, hasElev := elevationFrom(ctx); !hasElev {
-			return ctx
-		}
+	if reporterFrom(ctx) == nil && !elevation.Has(ctx) {
+		return ctx
 	}
 	ctx = context.WithValue(ctx, reporterKey{}, Reporter(nil))
-	return context.WithValue(ctx, elevationKey{}, elevationConfig{})
+	return elevation.Clear(ctx)
 }
 
 // Reporter receives a command's events while it runs.
@@ -127,14 +127,34 @@ func skipANSI(s string, i int) int {
 }
 
 // FormatCommand renders a command line the way a console would show it,
-// quoting arguments that contain shell-significant characters.
+// quoting arguments that contain shell-significant characters and redacting
+// embedded URL credentials.
 func FormatCommand(bin string, args []string) string {
 	parts := make([]string, 0, len(args)+1)
 	parts = append(parts, quoteCommandPart(bin))
 	for _, arg := range args {
-		parts = append(parts, quoteCommandPart(arg))
+		parts = append(parts, quoteCommandPart(redactURLCredentials(arg)))
 	}
 	return strings.Join(parts, " ")
+}
+
+// redactURLCredentials masks userinfo in URLs (e.g. http://user:pass@host ->
+// http://***@host) before a command line is reported or persisted.
+func redactURLCredentials(arg string) string {
+	idx := strings.Index(arg, "://")
+	if idx < 0 {
+		return arg
+	}
+	rest := arg[idx+3:]
+	at := strings.IndexByte(rest, '@')
+	if at < 0 {
+		return arg
+	}
+	slash := strings.IndexAny(rest, "/?#")
+	if slash >= 0 && slash < at {
+		return arg
+	}
+	return arg[:idx+3] + "REDACTED" + rest[at:]
 }
 
 func quoteCommandPart(s string) string {

@@ -15,6 +15,7 @@ import (
 	"github.com/RUBisco0211/unipac/source/backend/config"
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
 	"github.com/RUBisco0211/unipac/source/backend/core/registry"
+	"github.com/RUBisco0211/unipac/source/backend/elevation"
 	"github.com/RUBisco0211/unipac/source/backend/logging"
 	"github.com/RUBisco0211/unipac/source/backend/tasks"
 	"github.com/RUBisco0211/unipac/source/backend/util"
@@ -48,7 +49,7 @@ type App struct {
 	// elevationHandler answers privilege-elevation requests from any running
 	// package action; see SetElevationHandler.
 	elevationMu      sync.Mutex
-	elevationHandler util.ElevationHandler
+	elevationHandler elevation.Handler
 	// action runs one package's operation. It is nil in the app, which means the
 	// registry's; a test sets it to exercise the batch's scheduling and messages
 	// without a package manager on the machine.
@@ -582,31 +583,35 @@ func (a *App) SearchPackages(keyword string, managerIDs []string) (manager.Searc
 // publisher, terms and where the copy lives. The facts are read when a page asks
 // for them, not while scanning, and kept in the cache beside the package: a scan
 // that finds the same version keeps them, and an upgrade replaces them.
-func (a *App) PackageDetail(managerID, name, version string) (manager.Detail, error) {
+func (a *App) PackageDetail(pkg manager.Package) (manager.Detail, error) {
+	pkgID := pkg.CanonicalID()
+	if registry.Instance != nil {
+		pkgID = registry.Instance.PackageID(pkg)
+	}
 	if cache.Default != nil {
-		if detail, fresh, err := cache.Default.PackageDetail(managerID, name, version); err == nil && fresh {
+		if detail, fresh, err := cache.Default.PackageDetail(pkg.Manager, pkgID, pkg.Fullname, pkg.Version); err == nil && fresh {
 			return detail, nil
 		}
 	}
-	slog.InfoContext(a.ctx, "reading package detail", "manager", managerID, "package", name, "version", version)
-	detail, err := registry.Instance.PackageDetail(managerID, manager.Package{Name: name, Version: version})
+	slog.InfoContext(a.ctx, "reading package detail", "manager", pkg.Manager, "package", pkg.Name, "version", pkg.Version)
+	detail, err := registry.Instance.PackageDetail(pkg.Manager, pkg)
 	if err != nil {
-		slog.WarnContext(a.ctx, "package detail is incomplete", "manager", managerID, "package", name, "error", err)
+		slog.WarnContext(a.ctx, "package detail is incomplete", "manager", pkg.Manager, "package", pkg.Name, "error", err)
 		return detail, err
 	}
 	if cache.Default != nil {
-		if saveErr := cache.Default.SavePackageDetail(managerID, name, version, detail); saveErr != nil {
-			slog.WarnContext(a.ctx, "could not keep the package detail", "manager", managerID, "package", name, "error", saveErr)
+		if saveErr := cache.Default.SavePackageDetail(pkg.Manager, pkgID, pkg.Fullname, pkg.Version, detail); saveErr != nil {
+			slog.WarnContext(a.ctx, "could not keep the package detail", "manager", pkg.Manager, "package", pkg.Name, "error", saveErr)
 		}
 	}
 	return detail, nil
 }
 
-func (a *App) ListPackageVersions(managerID string, name string) ([]string, error) {
-	slog.InfoContext(a.ctx, "listing package versions", "manager", managerID, "package", name)
-	versions, err := registry.Instance.ListPackageVersions(managerID, manager.Package{Name: name})
+func (a *App) ListPackageVersions(pkg manager.Package) ([]string, error) {
+	slog.InfoContext(a.ctx, "listing package versions", "manager", pkg.Manager, "package", pkg.Name)
+	versions, err := registry.Instance.ListPackageVersions(pkg.Manager, pkg)
 	if err != nil {
-		slog.ErrorContext(a.ctx, "failed to list package versions", "manager", managerID, "package", name, "error", err)
+		slog.ErrorContext(a.ctx, "failed to list package versions", "manager", pkg.Manager, "package", pkg.Name, "error", err)
 		return nil, err
 	}
 	return versions, nil
@@ -687,7 +692,7 @@ func (a *App) SetTaskListener(fn func()) {
 
 // SetElevationHandler registers the handler called when any package action
 // requests administrator privileges. It is called off the UI thread.
-func (a *App) SetElevationHandler(fn util.ElevationHandler) {
+func (a *App) SetElevationHandler(fn elevation.Handler) {
 	a.elevationMu.Lock()
 	a.elevationHandler = fn
 	a.elevationMu.Unlock()
@@ -700,7 +705,7 @@ func (a *App) withElevation(ctx context.Context, kind tasks.Kind, pkg manager.Pa
 	if handler == nil {
 		return ctx
 	}
-	return util.WithElevation(ctx, util.ElevationRequest{
+	return elevation.With(ctx, elevation.Request{
 		Action:  string(kind),
 		Package: pkg.Name,
 		Manager: a.managerLabel(pkg.Manager),
@@ -875,10 +880,16 @@ func (a *App) runRegistryAction(ctx context.Context, kind tasks.Kind, pkg manage
 // rather than exposing an ID.
 func (a *App) beginTask(kind tasks.Kind, pkg manager.Package, opt manager.ActionOptions) *tasks.Task {
 	oldVersion, newVersion := taskVersions(kind, pkg, opt)
+	pkgID := pkg.CanonicalID()
+	if registry.Instance != nil {
+		pkgID = registry.Instance.PackageID(pkg)
+	}
 	return tasks.Default.Begin(a.runCtx, kind, tasks.Target{
 		ManagerID:   pkg.Manager,
 		ManagerName: a.managerLabel(pkg.Manager),
+		PackageID:   pkgID,
 		Name:        pkg.Name,
+		Fullname:    pkg.Fullname,
 		Version:     oldVersion,
 		NewVersion:  newVersion,
 	})

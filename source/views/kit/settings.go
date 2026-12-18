@@ -44,7 +44,12 @@ type SettingsCategory struct {
 	// Image is artwork in its own colors, shown in place of the icon: a
 	// package manager's brand mark, which is a picture rather than a glyph
 	// the wash tints.
-	Image    ui.ImageSource
+	Image ui.ImageSource
+	// Badge, when set, renders a compact trailing indicator in the sidebar row.
+	Badge func()
+	// Hero, when set, renders an optional centered banner (such as a large
+	// brand or app icon) above the category's groups when not filtering by search.
+	Hero     func()
 	Keywords []string
 	Groups   []SettingsGroup
 }
@@ -113,29 +118,32 @@ func Settings(o SettingsOptions) {
 	root.Children(func() {
 		sidebar := ui.Column().Style(
 			s.Width(SettingsSideW), s.Shrink(0), s.MinHeight(0),
-			s.Padding(o.Top, 10, 12, 10), s.Gap(10),
+			s.Padding(o.Top, 0, 12, 0), s.Gap(10),
 		).DragWindow()
 		sidebar.Children(func() {
-			in := TextField(TextFieldOptions{
-				Palette:     p,
-				Key:         "settings-search",
-				Value:       query,
-				Placeholder: o.SearchPlaceholder,
-				Label:       o.SearchLabel,
-				Icon:        icons.Search(),
-			})
-			// Escape clears what was typed, keeping the pointer where it
-			// was typing.
-			in.OnKey(func(ev ui.KeyEvent) bool {
-				if ev.Key == ui.KeyEscape && ev.Mods == 0 && query.Peek() != "" {
-					query.Set("")
-					return true
-				}
-				return false
+			var in *ui.TextInputElement
+			ui.Box().Style(s.Shrink(0), s.Padding(0, 10)).Children(func() {
+				in = TextField(TextFieldOptions{
+					Palette:     p,
+					Key:         "settings-search",
+					Value:       query,
+					Placeholder: o.SearchPlaceholder,
+					Label:       o.SearchLabel,
+					Icon:        icons.Search(),
+				})
+				// Escape clears what was typed, keeping the pointer where it
+				// was typing.
+				in.OnKey(func(ev ui.KeyEvent) bool {
+					if ev.Key == ui.KeyEscape && ev.Mods == 0 && query.Peek() != "" {
+						query.Set("")
+						return true
+					}
+					return false
+				})
 			})
 			ui.Shortcut(ui.Cmd, ui.KeyF, func() { in.Focus() })
-			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-				ui.Column().Style(s.Gap(2), s.Padding(0, 0, 8, 0)).Children(func() {
+			ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(2), s.Padding(0, 10, 8, 10)).Children(func() {
 					ui.For(nav, func(e navEntry) string { return e.Key }, func(e navEntry) {
 						if e.Cat == nil {
 							settingsSectionHeader(p, e.Title, e.Action, e.First)
@@ -148,6 +156,7 @@ func Settings(o SettingsOptions) {
 							Icon:    cat.Icon,
 							Image:   cat.Image,
 							Label:   cat.Label,
+							Badge:   cat.Badge,
 							Active: func() bool {
 								cats := shown.Get()
 								return len(cats) > 0 && cats[0].Cat.ID == cat.ID
@@ -165,7 +174,7 @@ func Settings(o SettingsOptions) {
 				})
 			})
 			if o.Footer != nil {
-				ui.Box().Style(s.Shrink(0)).Children(o.Footer)
+				ui.Box().Style(s.Shrink(0), s.Padding(0, 10)).Children(o.Footer)
 			}
 		})
 
@@ -197,6 +206,9 @@ func Settings(o SettingsOptions) {
 				ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.Gap(18), s.Padding(16, 20, 28, 20)).Children(func() {
 						ui.For(shown, func(c shownCat) string { return c.Key }, func(c shownCat) {
+							if c.Cat.Hero != nil {
+								c.Cat.Hero()
+							}
 							for _, g := range c.Cat.Groups {
 								settingsGroup(p, g)
 							}
@@ -263,6 +275,9 @@ func shownCategories(sections []SettingsSection, active, query string) []shownCa
 				continue
 			}
 			filtered := filterCategory(cat, q)
+			if q != "" {
+				filtered.Hero = nil
+			}
 			if first == nil {
 				first = &filtered
 			}

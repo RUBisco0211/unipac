@@ -1,6 +1,6 @@
 //go:build darwin
 
-package util
+package elevation
 
 import (
 	"bytes"
@@ -18,7 +18,7 @@ end run`
 
 // PromptSystemPassword opens the native macOS password dialog via osascript and
 // returns the entered password without trimming meaningful spaces, or
-// ErrElevationCancelled when the user dismisses the dialog.
+// ErrCancelled when the user dismisses the dialog.
 func PromptSystemPassword(ctx context.Context, title, message string) (string, error) {
 	cmd := exec.CommandContext(ctx, "osascript", "-e", macOSPasswordScript, "--", message, title)
 	var stdout, stderr bytes.Buffer
@@ -32,7 +32,7 @@ func PromptSystemPassword(ctx context.Context, title, message string) (string, e
 		}
 		errText := stderr.String()
 		if strings.Contains(errText, "-128") || strings.Contains(strings.ToLower(errText), "cancel") {
-			return "", ErrElevationCancelled
+			return "", ErrCancelled
 		}
 		return "", fmt.Errorf("system password prompt failed: %w", err)
 	}

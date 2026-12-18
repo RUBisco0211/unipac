@@ -11,11 +11,14 @@ Where each file came from:
                path is the black logo published by SVG Logos
                (github.com/gilbarbara/logos, CC0), and the Cargo adapter is
                what builds Rust packages.
+  go.svg       Go's Gopher mascot, from devicons/devicon (MIT).
+  mas.png      mas's logo icon, cropped from mas-cli/mas (mas.png, MIT).
   npm.svg      npm's logo, from devicons/devicon (MIT).
   pip.svg      Python's logo, from selfhst/icons (CC BY 4.0).
   pipx.svg     pipx's mark from Simple Icons (https://simpleicons.org, CC0)
                filled with pipx's brand color #2CFFAA, as served by
                thesvg.org.
+  pnpm.svg     pnpm's logo, from devicons/devicon (MIT).
   uv-tool.svg  uv's logo, from astral-sh/uv (docs/assets/logo-letter.svg).
 
 The icons are shown to identify the software they belong to. The marks

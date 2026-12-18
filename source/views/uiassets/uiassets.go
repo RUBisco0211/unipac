@@ -20,8 +20,27 @@ import (
 //go:embed marks/*
 var marks embed.FS
 
+//go:embed app.png
+var appIconData []byte
+
 // markCache decodes each file once; every lookup returns the same shared image.
 var markCache sync.Map
+
+var appLogo ui.ImageSource
+
+func init() {
+	logo, err := ui.DecodeImage(appIconData)
+	if err != nil {
+		panic("uiassets: app icon does not decode: " + err.Error())
+	}
+	appLogo = logo
+}
+
+// AppLogo returns UniPac's own application icon, pre-decoded at package init
+// so view builders never parse image data on the UI thread.
+func AppLogo() ui.ImageSource {
+	return appLogo
+}
 
 // ManagerLogo returns the brand mark of the manager with the given ID — the
 // file marks/<id>.svg or marks/<id>.png — and nil when there is none. A manager

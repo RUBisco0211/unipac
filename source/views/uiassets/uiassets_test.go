@@ -50,3 +50,16 @@ func TestEveryRegisteredManagerHasAMark(t *testing.T) {
 		}
 	}
 }
+
+func TestAppLogo(t *testing.T) {
+	logo := AppLogo()
+	if logo == nil {
+		t.Fatal("AppLogo returned nil")
+	}
+	if w, h := ui.ImageSize(logo); w <= 0 || h <= 0 {
+		t.Fatalf("AppLogo size = %v×%v, want positive", w, h)
+	}
+	if AppLogo() != logo {
+		t.Error("AppLogo decoded twice")
+	}
+}

@@ -23,8 +23,8 @@ import (
 	"time"
 
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
+	"github.com/RUBisco0211/unipac/source/backend/elevation"
 	"github.com/RUBisco0211/unipac/source/backend/tasks"
-	"github.com/RUBisco0211/unipac/source/backend/util"
 	"github.com/RUBisco0211/unipac/source/locales"
 	"github.com/RUBisco0211/unipac/source/views/dock"
 	"github.com/RUBisco0211/unipac/source/views/flight"
@@ -139,7 +139,7 @@ type UI struct {
 	elevationGate  chan struct{}
 	elevSeq        atomic.Uint64
 	elevOpen       *ui.Signal[bool]
-	elevReq        *ui.Signal[util.ElevationRequest]
+	elevReq        *ui.Signal[elevation.Request]
 	elevBiometrics *ui.Signal[bool]
 	elevRemember   *ui.Signal[bool]
 	// elevActiveID is the request ID currently shown on the UI thread.
@@ -150,7 +150,7 @@ type UI struct {
 	// restoreWindow brings the main window back from minimized/hidden state
 	// before showing an in-app modal dialog; Run installs bringWindowToFront.
 	restoreWindow func()
-	// Platform elevation hooks; Run installs the real util implementations and
+	// Platform elevation hooks; Run installs the real elevation implementations and
 	// tests override them without touching OS prompts or Keychain.
 	promptPassword         func(ctx context.Context, title, message string) (string, error)
 	biometricsAvailable    func() bool
@@ -199,7 +199,7 @@ func New(service inventory.Service) *UI {
 		quitOpen:        ui.NewSignal(false),
 		elevationGate:   make(chan struct{}, 1),
 		elevOpen:        ui.NewSignal(false),
-		elevReq:         ui.NewSignal(util.ElevationRequest{}),
+		elevReq:         ui.NewSignal(elevation.Request{}),
 		elevBiometrics:  ui.NewSignal(false),
 		elevRemember:    ui.NewSignal(true),
 		toasts:          ui.NewSignal(0),
@@ -327,13 +327,13 @@ func (u *UI) Run() {
 		})
 	})
 	u.restoreWindow = func() { bringWindowToFront(win) }
-	u.promptPassword = util.PromptSystemPassword
-	u.biometricsAvailable = util.BiometricsAvailable
-	u.authenticateBiometrics = util.AuthenticateBiometrics
-	u.hasSavedPassword = util.HasSavedElevationPassword
-	u.loadSavedPassword = util.LoadSavedElevationPassword
-	u.savePassword = util.SaveElevationPassword
-	u.svc.SetElevationHandler(func(ctx context.Context, req util.ElevationRequest) (string, error) {
+	u.promptPassword = elevation.PromptSystemPassword
+	u.biometricsAvailable = elevation.BiometricsAvailable
+	u.authenticateBiometrics = elevation.AuthenticateBiometrics
+	u.hasSavedPassword = elevation.HasSavedPassword
+	u.loadSavedPassword = elevation.LoadSavedPassword
+	u.savePassword = elevation.SavePassword
+	u.svc.SetElevationHandler(func(ctx context.Context, req elevation.Request) (string, error) {
 		return u.handleElevation(win.Update, ctx, req)
 	})
 	u.notifyUpdates = u.systemNotifyUpdates
@@ -701,11 +701,12 @@ func (u *UI) resolveElevation(ownerID uint64, d elevationDecision) {
 	}
 }
 
-// handleElevation prefers native Touch ID backed by the OS Keychain when a
-// password was previously saved, and otherwise restores the main window, shows
-// the in-app notice dialog, and hands off to the OS password prompt. Runs off
-// the UI thread.
-func (u *UI) handleElevation(dispatch func(func()), ctx context.Context, req util.ElevationRequest) (string, error) {
+// handleElevation always restores the main window and shows the in-app
+// confirmation dialog first; after approval it prefers Touch ID backed by the
+// OS Keychain when a password was previously saved, falling back to the OS
+// password prompt when biometrics fail or fallback is requested. Runs off the
+// UI thread.
+func (u *UI) handleElevation(dispatch func(func()), ctx context.Context, req elevation.Request) (string, error) {
 	select {
 	case u.elevationGate <- struct{}{}:
 		defer func() { <-u.elevationGate }()
@@ -715,44 +716,28 @@ func (u *UI) handleElevation(dispatch func(func()), ctx context.Context, req uti
 
 	biometricsAvail := u.biometricsAvailable
 	if biometricsAvail == nil {
-		biometricsAvail = util.BiometricsAvailable
+		biometricsAvail = elevation.BiometricsAvailable
 	}
 	authBiometrics := u.authenticateBiometrics
 	if authBiometrics == nil {
-		authBiometrics = util.AuthenticateBiometrics
+		authBiometrics = elevation.AuthenticateBiometrics
 	}
 	hasSaved := u.hasSavedPassword
 	if hasSaved == nil {
-		hasSaved = util.HasSavedElevationPassword
+		hasSaved = elevation.HasSavedPassword
 	}
 	loadSaved := u.loadSavedPassword
 	if loadSaved == nil {
-		loadSaved = util.LoadSavedElevationPassword
+		loadSaved = elevation.LoadSavedPassword
 	}
 	saveSaved := u.savePassword
 	if saveSaved == nil {
-		saveSaved = util.SaveElevationPassword
+		saveSaved = elevation.SavePassword
 	}
 
 	action := elevationActionLabel(req.Action)
 	canBiometrics := biometricsAvail()
-	// Use Touch ID backed by Keychain on the first prompt of a command. A
-	// subsequent prompt in the same command falls back to the password dialog
-	// without deleting the saved Keychain entry (a stale entry is overwritten
-	// once the user submits a new password, while a second unrelated sudo call
-	// leaves a valid Keychain entry intact).
-	if req.Attempt <= 1 && canBiometrics && hasSaved() {
-		reason := locales.ElevationBiometricReason(action, req.Package, req.Manager)
-		if err := authBiometrics(ctx, reason); err == nil {
-			if secret, loadErr := loadSaved(); loadErr == nil {
-				return secret, nil
-			} else {
-				slog.Warn("views: failed to load saved elevation password", "error", loadErr)
-			}
-		} else if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-	}
+	useTouchID := req.Attempt <= 1 && canBiometrics && hasSaved()
 
 	reqID := u.elevSeq.Add(1)
 	ch := make(chan elevationDecision, 1)
@@ -771,7 +756,9 @@ func (u *UI) handleElevation(dispatch func(func()), ctx context.Context, req uti
 		u.elevActiveID = reqID
 		u.elevReq.Set(req)
 		if u.elevBiometrics != nil {
-			u.elevBiometrics.Set(canBiometrics)
+			// Show the "remember for Touch ID" checkbox only when Touch ID is
+			// available and we are not already about to unlock a saved password.
+			u.elevBiometrics.Set(canBiometrics && !useTouchID)
 		}
 		u.elevOpen.Set(true)
 	})
@@ -795,12 +782,29 @@ func (u *UI) handleElevation(dispatch func(func()), ctx context.Context, req uti
 	}
 
 	if !decision.approved {
-		return "", util.ErrElevationCancelled
+		return "", elevation.ErrCancelled
+	}
+
+	// After the user confirms the in-app dialog, use Touch ID backed by Keychain
+	// on the first prompt of a command when a password was previously saved.
+	if useTouchID {
+		reason := locales.ElevationBiometricReason(action, req.Package, req.Manager)
+		if err := authBiometrics(ctx, reason); err == nil {
+			if secret, loadErr := loadSaved(); loadErr == nil {
+				return secret, nil
+			} else {
+				slog.Warn("views: failed to load saved elevation password", "error", loadErr)
+			}
+		} else if ctx.Err() != nil {
+			return "", ctx.Err()
+		} else if errors.Is(err, elevation.ErrCancelled) {
+			return "", elevation.ErrCancelled
+		}
 	}
 
 	prompt := u.promptPassword
 	if prompt == nil {
-		prompt = util.PromptSystemPassword
+		prompt = elevation.PromptSystemPassword
 	}
 	msg := locales.ElevationSystemPrompt(action, req.Package, req.Manager)
 	secret, err := prompt(ctx, locales.ElevationTitle(), msg)
@@ -815,7 +819,7 @@ func (u *UI) handleElevation(dispatch func(func()), ctx context.Context, req uti
 	return secret, nil
 }
 
-func elevationNotice(req util.ElevationRequest) string {
+func elevationNotice(req elevation.Request) string {
 	action := elevationActionLabel(req.Action)
 	return locales.ElevationMessage(action, req.Package, req.Manager)
 }
@@ -920,7 +924,7 @@ func (u *UI) PackageDetail(pkg manager.Package) {
 	}
 	win := u.win
 	go func() {
-		detail, err := u.svc.PackageDetail(pkg.Manager, pkg.Name, pkg.Version)
+		detail, err := u.svc.PackageDetail(pkg)
 		win.Update(func() {
 			// A manager whose listing prints no description gets one here, so
 			// the table says what the package is from now on.
@@ -953,7 +957,7 @@ func (u *UI) Versions(pkg manager.Package, seq int) {
 	}
 	win := u.win
 	go func() {
-		versions, err := u.svc.ListPackageVersions(pkg.Manager, pkg.Name)
+		versions, err := u.svc.ListPackageVersions(pkg)
 		if err != nil {
 			slog.Warn("views: listing versions failed", "manager", pkg.Manager, "package", pkg.Name, "error", err)
 		}
@@ -1058,15 +1062,13 @@ func failureToast(op string, pkgs []manager.Package, taskID string) inventory.To
 // packages it ran on: the action has returned, so its task is the newest one
 // those packages have.
 func newestTask(list []tasks.Snapshot, pkgs []manager.Package) string {
-	type target struct{ manager, pkg string }
-
-	want := make(map[target]struct{}, len(pkgs))
+	want := make(map[string]struct{}, len(pkgs))
 	for _, pkg := range pkgs {
-		want[target{pkg.Manager, pkg.Name}] = struct{}{}
+		want[pkg.Key()] = struct{}{}
 	}
 	best, bestID := "", -1
 	for _, task := range list {
-		if _, ok := want[target{task.ManagerID, task.Package}]; !ok {
+		if _, ok := want[task.ManagerID+":"+task.CanonicalPackageID()]; !ok {
 			continue
 		}
 		id, err := strconv.Atoi(task.ID)
@@ -1384,7 +1386,9 @@ func (u *UI) RetryTask(task tasks.Snapshot, at flight.Origin) {
 	opt := manager.ActionOptions{Version: version}
 	pkg := manager.Package{
 		Manager:       task.ManagerID,
+		ID:            task.PackageID,
 		Name:          task.Package,
+		Fullname:      task.Fullname,
 		Version:       task.Version,
 		LatestVersion: task.NewVersion,
 	}

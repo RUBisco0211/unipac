@@ -26,6 +26,7 @@ import (
 	"github.com/RUBisco0211/unipac/source/views/inventory"
 	"github.com/RUBisco0211/unipac/source/views/kit"
 	"github.com/RUBisco0211/unipac/source/views/parts"
+	"github.com/RUBisco0211/unipac/source/views/uiassets"
 	"github.com/RUBisco0211/unipac/source/views/uiassets/icons"
 	"github.com/egoist/mygo/i18n"
 	s "github.com/egoist/mygo/style"
@@ -929,13 +930,48 @@ func (v *View) clearDialog(p kit.Palette) {
 // rather than a word carries the way to it, and the path itself is the row's
 // value so a long one is cut rather than pushing the row wide.
 func (v *View) aboutCategory(p kit.Palette) kit.SettingsCategory {
+	subtitle := ""
+	if v.about.Version != "" {
+		subtitle = "v" + strings.TrimPrefix(v.about.Version, "v")
+	}
 	return kit.SettingsCategory{
 		ID:       "about",
 		Label:    locales.SettingsAbout(),
 		Icon:     icons.Info(),
+		Hero:     func() { settingsHero(p, uiassets.AppLogo(), "UniPac", subtitle, true) },
 		Keywords: []string{"about", "version", "build"},
 		Groups:   []kit.SettingsGroup{{Rows: v.aboutRows(p)}},
 	}
+}
+
+// settingsHero renders a centered large icon with title and optional subtitle
+// at the top of a settings category page (About and package managers).
+func settingsHero(p kit.Palette, logo ui.ImageSource, title, subtitle string, rounded bool) {
+	if logo == nil {
+		return
+	}
+	ui.Column().Style(
+		s.Width(s.Fill), s.Align(s.Center), s.Gap(6),
+		s.Padding(6, 0, 4, 0),
+	).Children(func() {
+		img := ui.Image(func() ui.ImageSource { return logo }).Fit(ui.Contain).Style(
+			s.Width(64), s.Height(64), s.Shrink(0),
+		)
+		if rounded {
+			img.Style(s.Radius(14), s.Overflow(s.Clip))
+		}
+		if title != "" {
+			ui.Text(title).Style(
+				s.FontSize(16), s.FontWeight(s.Semibold), s.TextColor(p.Text),
+				s.Padding(4, 0, 0, 0),
+			)
+		}
+		if subtitle != "" {
+			ui.Text(subtitle).Style(
+				s.FontSize(12), s.TextColor(p.TextMuted),
+			)
+		}
+	})
 }
 
 // aboutRows is the About category's rows.

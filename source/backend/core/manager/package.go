@@ -1,6 +1,12 @@
 package manager
 
+import "cmp"
+
 type Package struct {
+	// ID is the manager-scoped unique identifier for this package. For most
+	// managers it equals Name; for managers whose display names are not unique
+	// (such as Mac App Store apps), it holds the stable unique ID (e.g. adamID).
+	ID            string `json:"id,omitempty" db:"id"`
 	Name          string `json:"name,omitempty" db:"name"`
 	Fullname      string `json:"fullname,omitempty" db:"fullname"`
 	Version       string `json:"version,omitempty" db:"version"`
@@ -9,6 +15,17 @@ type Package struct {
 	Installed     bool   `json:"installed" db:"installed"`
 	Outdated      bool   `json:"outdated" db:"outdated"`
 	Description   string `json:"description,omitempty" db:"description"`
+}
+
+// CanonicalID returns the manager-scoped unique identifier for p, falling back
+// to Name when ID was not explicitly populated.
+func (p Package) CanonicalID() string {
+	return cmp.Or(p.ID, p.Name)
+}
+
+// Key returns the globally unique key for p across all managers.
+func (p Package) Key() string {
+	return p.Manager + ":" + p.CanonicalID()
 }
 
 // Detail is what a package's own entry says about it, gathered from the manager's

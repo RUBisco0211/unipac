@@ -407,3 +407,61 @@ func TestApplyKeepsTheProbedVersion(t *testing.T) {
 		t.Fatalf("version = %q, want the one the first probe found", managers[0].Version)
 	}
 }
+
+type identifiableFakeAdapter struct {
+	*fakeAdapter
+}
+
+func (f *identifiableFakeAdapter) PackageID(pkg manager.Package) string {
+	if pkg.ID != "" {
+		return pkg.ID
+	}
+	if pkg.Fullname != "" {
+		return pkg.Fullname
+	}
+	return pkg.Name
+}
+
+// Adapters implementing IdentifiableAdapter supply a manager-scoped ID so two
+// packages sharing a display name stay distinct and merge outdated state by ID.
+func TestIdentifiableAdapterNormalizesIDAndMergesOutdatedByID(t *testing.T) {
+	base := fake(true)
+	base.info.ID, base.info.Name = "mas", "mas"
+	base.info.Capabilities.ListOutdated = true
+	base.packages = []manager.Package{
+		{Name: "Demo", Fullname: "111", Version: "1.0", Installed: true},
+		{Name: "Demo", Fullname: "222", Version: "1.0", Installed: true},
+	}
+	base.outdated = []manager.Package{
+		{Name: "Demo", Fullname: "222", Version: "1.0", LatestVersion: "2.0"},
+	}
+
+	reg := &Registry{
+		ctx:          context.Background(),
+		adapters:     map[string]manager.Adapter{},
+		constructors: map[string]manager.AdapterConstructor{},
+		settings:     map[string]manager.Settings{},
+	}
+	reg.constructors["mas"] = func(context.Context) manager.Adapter {
+		return &identifiableFakeAdapter{fakeAdapter: base}
+	}
+	reg.rebuild(map[string]manager.Settings{"mas": {}}, true)
+
+	pkgs, reliable, err := reg.GetInstalledPackages()
+	if err != nil || !reliable {
+		t.Fatalf("scan = %v, reliable %v", err, reliable)
+	}
+	if len(pkgs) != 2 {
+		t.Fatalf("packages = %+v, want 2 distinct rows", pkgs)
+	}
+	byID := map[string]manager.Package{}
+	for _, pkg := range pkgs {
+		byID[pkg.ID] = pkg
+	}
+	if first, ok := byID["111"]; !ok || first.Outdated || first.Manager != "mas" {
+		t.Errorf("pkg 111 = %+v (ok=%v), want not outdated", first, ok)
+	}
+	if second, ok := byID["222"]; !ok || !second.Outdated || second.LatestVersion != "2.0" {
+		t.Errorf("pkg 222 = %+v (ok=%v), want outdated -> 2.0", second, ok)
+	}
+}

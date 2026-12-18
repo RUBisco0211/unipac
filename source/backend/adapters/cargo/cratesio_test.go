@@ -1,4 +1,4 @@
-package cratesio
+package cargo
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const sample = `{
+const cratesioSample = `{
   "crate": {
     "name": "ripgrep",
     "description": "line-oriented search tool",
@@ -21,23 +21,23 @@ const sample = `{
   ]
 }`
 
-func serve(t *testing.T, body string) {
+func serveCratesIO(t *testing.T, body string) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(body))
 	}))
 	t.Cleanup(server.Close)
-	old := Base
-	Base = server.URL
-	t.Cleanup(func() { Base = old })
+	old := cratesioBase
+	cratesioBase = server.URL
+	t.Cleanup(func() { cratesioBase = old })
 }
 
 // The crate's page, description and the release date of the version installed
 // here, not of the newest one.
 func TestDetailFromCratesIO(t *testing.T) {
-	serve(t, sample)
+	serveCratesIO(t, cratesioSample)
 
-	detail, err := Detail(context.Background(), "ripgrep", "14.1.1")
+	detail, err := cratesioDetail(context.Background(), "ripgrep", "14.1.1")
 	if err != nil {
 		t.Fatalf("detail: %v", err)
 	}
@@ -67,11 +67,11 @@ func TestDetailWhenTheCrateIsMissing(t *testing.T) {
 		http.Error(w, "not found", http.StatusNotFound)
 	}))
 	defer server.Close()
-	old := Base
-	Base = server.URL
-	defer func() { Base = old }()
+	old := cratesioBase
+	cratesioBase = server.URL
+	defer func() { cratesioBase = old }()
 
-	detail, err := Detail(context.Background(), "nope", "1.0.0")
+	detail, err := cratesioDetail(context.Background(), "nope", "1.0.0")
 	if err == nil {
 		t.Fatal("a missing crate read as an answer")
 	}

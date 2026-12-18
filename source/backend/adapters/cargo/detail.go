@@ -4,7 +4,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/RUBisco0211/unipac/source/backend/adapters/cratesio"
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
 	"github.com/RUBisco0211/unipac/source/backend/util"
 )
@@ -14,7 +13,7 @@ import (
 // come from the registry. The path is the binary cargo installed, which is what is
 // left of a crate on this machine — cargo keeps no source tree for it.
 func (a Adapter) Detail(pkg manager.Package) (manager.Detail, error) {
-	detail, err := cratesio.Detail(a.ctx, pkg.Name, pkg.Version)
+	detail, err := cratesioDetail(a.ctx, pkg.Name, pkg.Version)
 	detail.Path = a.installedBinary(pkg.Name)
 	return detail, err
 }

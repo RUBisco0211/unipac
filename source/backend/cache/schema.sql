@@ -1,4 +1,5 @@
 CREATE TABLE IF NOT EXISTS installed_package_cache (
+    id TEXT NOT NULL,
     name TEXT NOT NULL,
     fullname TEXT,
     version TEXT NOT NULL,
@@ -11,5 +12,5 @@ CREATE TABLE IF NOT EXISTS installed_package_cache (
     -- while the installed version is the same, cleared when it changes.
     detail TEXT,
     detail_fetched_at INTEGER,
-    PRIMARY KEY(name, manager)
+    PRIMARY KEY(id, manager)
 )

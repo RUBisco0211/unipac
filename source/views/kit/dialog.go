@@ -69,33 +69,42 @@ func ToastViewport(p Palette) {
 		)
 	}, func(t ui.ToastParts) {
 		t.Root.Style(
-			s.MinWidth(200), s.MaxWidth(360), s.Padding(10, 12), s.Gap(4),
+			s.MinWidth(220), s.MaxWidth(360), s.Padding(10, 12), s.Gap(6),
 			s.Radius(12), s.Shrink(0),
 			s.Background(p.Card), s.BorderWidth(1), s.BorderColor(p.CardBorder),
 			s.Shadow(p.CardShadow, p.CardShadow2),
 		)
-		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Shrink(0)).Children(func() {
-			ui.Icon(toastIcon(t.Type)).Style(s.Size(15), s.Shrink(0), s.TextColor(toastTint(p, t.Type)))
-			ui.Text(t.Title).Style(
-				s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(p.Text),
-				s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1),
+		actionButton := func() {
+			b := t.ActionButton()
+			b.Style(
+				s.Height(24), s.Padding(0, 10), s.Radius(6), s.Shrink(0),
+				s.Align(s.Center), s.Justify(s.Center),
+				s.Background(p.Control), s.BorderWidth(1), s.BorderColor(p.CardBorder),
+				s.TextColor(p.Text), s.FontSize(12), s.FontWeight(s.Medium),
+				s.Hover(s.Background(p.ControlHover)),
 			)
+			b.Children(func() { ui.Text(t.Action).Style(s.SingleLine(true)) })
+		}
+		ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center), s.Shrink(0)).Children(func() {
+			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Icon(toastIcon(t.Type)).Style(s.Size(15), s.Shrink(0), s.TextColor(toastTint(p, t.Type)))
+				ui.Text(t.Title).Style(
+					s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(p.Text),
+					s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1),
+				)
+			})
+			if t.Action != "" && t.Description == "" {
+				actionButton()
+			}
 		})
 		if t.Description != "" {
 			ui.Text(t.Description).Style(
 				s.FontSize(12), s.TextColor(p.TextMuted), s.MaxLines(3),
+				s.Padding(0, 0, 0, 23),
 			)
-		}
-		if t.Action != "" {
-			b := t.ActionButton()
-			b.Style(
-				s.Height(22), s.Padding(0, 8), s.Radius(8), s.Shrink(0),
-				s.Align(s.Center), s.Justify(s.Center),
-				s.Background(p.ControlHover), s.TextColor(p.Text),
-				s.FontSize(12), s.FontWeight(s.Medium),
-				s.Hover(s.Background(p.RowSelTop)),
-			)
-			b.Children(func() { ui.Text(t.Action).Style(s.SingleLine(true)) })
+			if t.Action != "" {
+				ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Padding(2, 0, 0, 0)).Children(actionButton)
+			}
 		}
 	})
 }

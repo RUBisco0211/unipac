@@ -2,21 +2,20 @@ package util
 
 import (
 	"context"
-	"errors"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/RUBisco0211/unipac/source/backend/elevation"
 )
 
 // TestHelperAskpass lets unit tests exercise the real SUDO_ASKPASS wrapper
 // script end-to-end by spawning the test binary itself in askpass client mode.
 func TestHelperAskpass(t *testing.T) {
-	if len(os.Args) >= 3 && os.Args[len(os.Args)-2] == askpassFlag {
-		HandleAskpass(os.Args[len(os.Args)-2:])
+	if len(os.Args) >= 3 && os.Args[len(os.Args)-2] == elevation.AskpassFlag {
+		elevation.HandleAskpass(os.Args[len(os.Args)-2:])
 	}
 }
 
@@ -30,13 +29,13 @@ func useTestAskpassHelper(t *testing.T) {
 	// Wrap the test binary so it runs only TestHelperAskpass instead of the full
 	// test suite when invoked by the SUDO_ASKPASS script.
 	shim := filepath.Join(dir, "askpass-shim.sh")
-	body := "#!/bin/sh\nexec " + shellSingleQuote(exe) + " -test.run=^TestHelperAskpass$ -- \"$@\"\n"
+	quotedExe := "'" + strings.ReplaceAll(exe, "'", `'\''`) + "'"
+	body := "#!/bin/sh\nexec " + quotedExe + " -test.run=^TestHelperAskpass$ -- \"$@\"\n"
 	if err := os.WriteFile(shim, []byte(body), 0o700); err != nil {
 		t.Fatalf("write shim: %v", err)
 	}
-	prev := askpassExecutable
-	askpassExecutable = func() (string, error) { return shim, nil }
-	t.Cleanup(func() { askpassExecutable = prev })
+	restore := elevation.SetAskpassExecutable(func() (string, error) { return shim, nil })
+	t.Cleanup(restore)
 }
 
 func TestRunWiresGenericAskpassAndRetries(t *testing.T) {
@@ -46,12 +45,12 @@ func TestRunWiresGenericAskpassAndRetries(t *testing.T) {
 	}
 	useTestAskpassHelper(t)
 
-	var got []ElevationRequest
-	ctx := WithElevation(context.Background(), ElevationRequest{
+	var got []elevation.Request
+	ctx := elevation.With(context.Background(), elevation.Request{
 		Action:  "install",
 		Package: "docker",
 		Manager: "Homebrew",
-	}, func(_ context.Context, req ElevationRequest) (string, error) {
+	}, func(_ context.Context, req elevation.Request) (string, error) {
 		got = append(got, req)
 		if req.Attempt == 1 {
 			return "first-pass", nil
@@ -87,13 +86,13 @@ func TestRunAskpassDeclinedExitsNonZero(t *testing.T) {
 	useTestAskpassHelper(t)
 
 	called := false
-	ctx := WithElevation(context.Background(), ElevationRequest{
+	ctx := elevation.With(context.Background(), elevation.Request{
 		Action:  "install",
 		Package: "docker",
 		Manager: "Homebrew",
-	}, func(_ context.Context, _ ElevationRequest) (string, error) {
+	}, func(_ context.Context, _ elevation.Request) (string, error) {
 		called = true
-		return "", ErrElevationCancelled
+		return "", elevation.ErrCancelled
 	})
 
 	res, err := Run(ctx, sh, []string{"-c", `"$SUDO_ASKPASS" "Password:"`}, nil)
@@ -116,7 +115,7 @@ func TestWithoutReportingClearsElevation(t *testing.T) {
 	const ambient = "/ambient/custom-askpass"
 	t.Setenv("SUDO_ASKPASS", ambient)
 
-	ctx := WithElevation(context.Background(), ElevationRequest{Package: "docker"}, func(_ context.Context, _ ElevationRequest) (string, error) {
+	ctx := elevation.With(context.Background(), elevation.Request{Package: "docker"}, func(_ context.Context, _ elevation.Request) (string, error) {
 		return "secret", nil
 	})
 	quiet := WithoutReporting(ctx)
@@ -126,55 +125,5 @@ func TestWithoutReportingClearsElevation(t *testing.T) {
 	}
 	if strings.TrimSpace(res.Stdout) != ambient {
 		t.Errorf("SUDO_ASKPASS = %q, want preserved ambient %q", res.Stdout, ambient)
-	}
-}
-
-func TestAskpassServerCloseUnblocksStalledConn(t *testing.T) {
-	srv, err := startAskpass(context.Background(), elevationConfig{
-		base: ElevationRequest{Package: "docker"},
-		handler: func(_ context.Context, _ ElevationRequest) (string, error) {
-			return "secret", nil
-		},
-	})
-	if err != nil {
-		t.Fatalf("startAskpass: %v", err)
-	}
-
-	// Open a peer connection and never send a newline, simulating a stalled client.
-	conn, err := net.Dial("unix", filepath.Join(srv.dir, "askpass.sock"))
-	if err != nil {
-		srv.Close()
-		t.Fatalf("dial unix: %v", err)
-	}
-	defer func() { _ = conn.Close() }()
-
-	done := make(chan struct{})
-	go func() {
-		srv.Close()
-		close(done)
-	}()
-
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("askpassServer.Close hung on a stalled client connection")
-	}
-}
-
-func TestRequestAskpassRejectsWrongToken(t *testing.T) {
-	srv, err := startAskpass(context.Background(), elevationConfig{
-		base: ElevationRequest{Package: "docker"},
-		handler: func(_ context.Context, _ ElevationRequest) (string, error) {
-			return "top-secret", nil
-		},
-	})
-	if err != nil {
-		t.Fatalf("startAskpass: %v", err)
-	}
-	defer srv.Close()
-
-	sockPath := filepath.Join(srv.dir, "askpass.sock")
-	if _, err := requestAskpass(sockPath, "wrong-token", "Password:"); !errors.Is(err, ErrElevationCancelled) {
-		t.Fatalf("err = %v, want ErrElevationCancelled", err)
 	}
 }

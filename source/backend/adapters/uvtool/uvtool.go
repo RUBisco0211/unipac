@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/RUBisco0211/unipac/source/backend/adapters/pymeta"
+	"github.com/RUBisco0211/unipac/source/backend/adapters/internal/pymeta"
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
 	"github.com/RUBisco0211/unipac/source/backend/util"
 )
@@ -23,7 +23,7 @@ func NewAdapter(ctx context.Context) manager.Adapter {
 		ctx: ctx,
 		info: &manager.Info{
 			ID:       managerID,
-			Name:     "UV Tool",
+			Name:     "uv tool",
 			Website:  "https://docs.astral.sh/uv",
 			ExecName: "uv",
 			Capabilities: *manager.

@@ -140,6 +140,27 @@ func TestSearchMark(t *testing.T) {
 	}
 }
 
+// Packages keyed by an adapter-scoped ID (such as mas adamIDs) match installed
+// state by ID rather than display name, so two apps with the same name do not
+// collide.
+func TestSearchMarkUsesPackageID(t *testing.T) {
+	d := &Data{
+		Rows: []manager.Package{
+			{Manager: "mas", ID: "111", Name: "Notes", Fullname: "111", Version: "1.0", Installed: true},
+		},
+		Version: 1,
+	}
+	if got := d.SearchMark(manager.Package{Manager: "mas", ID: "111", Name: "Notes", Version: "1.0"}); got != MarkInstalled {
+		t.Errorf("same ID same version = %v, want MarkInstalled", got)
+	}
+	if got := d.SearchMark(manager.Package{Manager: "mas", ID: "111", Name: "Notes", Version: "2.0"}); got != MarkUpdate {
+		t.Errorf("same ID newer version = %v, want MarkUpdate", got)
+	}
+	if got := d.SearchMark(manager.Package{Manager: "mas", ID: "222", Name: "Notes", Version: "1.0"}); got != MarkNone {
+		t.Errorf("different ID same name = %v, want MarkNone", got)
+	}
+}
+
 // Every method that changes the inventory publishes the change to the signals
 // a page binds, and Bind makes them for a Data built as a literal.
 func TestSignalsFollowTheInventory(t *testing.T) {

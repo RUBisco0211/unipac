@@ -5,7 +5,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/RUBisco0211/unipac/source/backend/adapters/pypi"
+	"github.com/RUBisco0211/unipac/source/backend/adapters/internal/pypi"
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
 	"github.com/RUBisco0211/unipac/source/backend/util"
 )

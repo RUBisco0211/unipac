@@ -255,7 +255,7 @@ Only manage globally installed npm packages.
 Metadata:
 
 - `ID`: `npm`
-- `Name`: `NPM`
+- `Name`: `npm`
 - `ExecName`: `npm`
 - `Website`: `https://www.npmjs.com`
 
@@ -281,7 +281,7 @@ Manage packages for the Python environment addressed by `ExecName`. The current 
 Metadata:
 
 - `ID`: `pip`
-- `Name`: `Pip`
+- `Name`: `pip`
 - `ExecName`: `pip3`
 - `Website`: `https://pip.pypa.io`
 
@@ -308,7 +308,7 @@ Manage pipx-installed applications only. Do not treat all Python packages as pip
 Metadata:
 
 - `ID`: `pipx`
-- `Name`: `Pipx`
+- `Name`: `pipx`
 - `ExecName`: `pipx`
 - `Website`: `https://pipx.pypa.io`
 
@@ -362,7 +362,7 @@ Manage Python command-line tools installed by `uv tool`. Treat this as a separat
 Metadata:
 
 - `ID`: `uv-tool`
-- `Name`: `UV Tool`
+- `Name`: `uv tool`
 - `ExecName`: `uv`
 - `Website`: `https://docs.astral.sh/uv`
 
