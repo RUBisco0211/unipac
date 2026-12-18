@@ -28,7 +28,7 @@ type Service interface {
 	ClearTaskHistory() error
 	// ListPackageVersions is every version a manager published for a package,
 	// oldest first, for the managers that advertise ListVersions.
-	ListPackageVersions(managerID string, name string) ([]string, error)
+	ListPackageVersions(pkg manager.Package) ([]string, error)
 	// PackageDetail is what a package's own page says about it.
 	PackageDetail(pkg manager.Package) (manager.Detail, error)
 	InstallPackage(pkg manager.Package, opt manager.ActionOptions) (manager.ActionResult, error)

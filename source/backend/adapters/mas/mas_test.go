@@ -184,3 +184,59 @@ func TestShouldFallbackToMasGet(t *testing.T) {
 		t.Error("unexpected fallback for unrelated error")
 	}
 }
+
+func TestPackageIDAndResolveAfterNormalization(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell script fixture")
+	}
+	script := filepath.Join(t.TempDir(), "fake-mas")
+	body := `#!/bin/sh
+case "$1" in
+  list)
+    printf '%s\n' '{"adamID":497799835,"name":"Xcode","version":"27.1","path":"/Applications/Xcode.app"}'
+    ;;
+  lookup)
+    if [ "$3" != "497799835" ]; then
+      exit 1
+    fi
+    printf '%s\n' '{"adamID":497799835,"name":"Xcode","version":"27.3","description":"Build apps."}'
+    ;;
+  *)
+    exit 1
+    ;;
+esac
+`
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatalf("write fake mas: %v", err)
+	}
+
+	adp := NewAdapter(context.Background()).(*Adapter)
+	adp.info.ExecPath = script
+
+	if got := adp.PackageID(manager.Package{Name: "Xcode", Fullname: "497799835"}); got != "497799835" {
+		t.Fatalf("PackageID = %q, want 497799835", got)
+	}
+
+	// Simulate a legacy task retry where normalizePackages filled pkg.ID with
+	// the non-numeric display name before resolvePackageIDs runs.
+	resolved := adp.resolvePackageIDs([]manager.Package{{ID: "Xcode", Name: "Xcode"}}, false)
+	if len(resolved) != 1 || resolved[0].ID != "497799835" || resolved[0].Fullname != "497799835" {
+		t.Fatalf("resolved = %+v, want ID and Fullname set to 497799835", resolved)
+	}
+	args, err := masActionArgs("upgrade", resolved, false)
+	if err != nil {
+		t.Fatalf("masActionArgs after resolve: %v", err)
+	}
+	if len(args) != 2 || args[0] != "upgrade" || args[1] != "497799835" {
+		t.Fatalf("args = %v, want [upgrade 497799835]", args)
+	}
+
+	// Detail must honor pkg.ID even when Fullname is empty.
+	detail, err := adp.Detail(manager.Package{ID: "497799835", Name: "Xcode", Version: "27.1", Installed: true})
+	if err != nil {
+		t.Fatalf("Detail with ID only: %v", err)
+	}
+	if detail.Latest != "27.3" || detail.Path != "/Applications/Xcode.app" {
+		t.Fatalf("detail = %+v, want latest=27.3 path=/Applications/Xcode.app", detail)
+	}
+}

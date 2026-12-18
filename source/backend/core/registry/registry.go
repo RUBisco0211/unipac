@@ -327,6 +327,17 @@ func (reg *Registry) SearchPackages(keyword string, managerIDs []string) (manage
 	return manager.SearchResult{Packages: pkgs, Truncated: truncated.Load()}, nil
 }
 
+// PackageID returns the adapter-scoped canonical identifier for pkg.
+func (reg *Registry) PackageID(pkg manager.Package) string {
+	reg.mu.RLock()
+	adp := reg.adapters[pkg.Manager]
+	reg.mu.RUnlock()
+	if adp == nil {
+		return pkg.CanonicalID()
+	}
+	return manager.PackageID(adp, pkg)
+}
+
 // PackageDetail is what a package's own page says about it: the adapter reads it
 // from its tool and, where the tool has nothing, from the project's registry. The
 // caller keeps it; this routes the question and nothing else.

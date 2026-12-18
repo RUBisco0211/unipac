@@ -957,7 +957,7 @@ func (u *UI) Versions(pkg manager.Package, seq int) {
 	}
 	win := u.win
 	go func() {
-		versions, err := u.svc.ListPackageVersions(pkg.Manager, pkg.Name)
+		versions, err := u.svc.ListPackageVersions(pkg)
 		if err != nil {
 			slog.Warn("views: listing versions failed", "manager", pkg.Manager, "package", pkg.Name, "error", err)
 		}
@@ -1062,15 +1062,13 @@ func failureToast(op string, pkgs []manager.Package, taskID string) inventory.To
 // packages it ran on: the action has returned, so its task is the newest one
 // those packages have.
 func newestTask(list []tasks.Snapshot, pkgs []manager.Package) string {
-	type target struct{ manager, pkg string }
-
-	want := make(map[target]struct{}, len(pkgs))
+	want := make(map[string]struct{}, len(pkgs))
 	for _, pkg := range pkgs {
-		want[target{pkg.Manager, pkg.Name}] = struct{}{}
+		want[pkg.Key()] = struct{}{}
 	}
 	best, bestID := "", -1
 	for _, task := range list {
-		if _, ok := want[target{task.ManagerID, task.Package}]; !ok {
+		if _, ok := want[task.ManagerID+":"+task.CanonicalPackageID()]; !ok {
 			continue
 		}
 		id, err := strconv.Atoi(task.ID)
@@ -1388,6 +1386,7 @@ func (u *UI) RetryTask(task tasks.Snapshot, at flight.Origin) {
 	opt := manager.ActionOptions{Version: version}
 	pkg := manager.Package{
 		Manager:       task.ManagerID,
+		ID:            task.PackageID,
 		Name:          task.Package,
 		Fullname:      task.Fullname,
 		Version:       task.Version,

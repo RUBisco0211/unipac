@@ -585,6 +585,9 @@ func (a *App) SearchPackages(keyword string, managerIDs []string) (manager.Searc
 // that finds the same version keeps them, and an upgrade replaces them.
 func (a *App) PackageDetail(pkg manager.Package) (manager.Detail, error) {
 	pkgID := pkg.CanonicalID()
+	if registry.Instance != nil {
+		pkgID = registry.Instance.PackageID(pkg)
+	}
 	if cache.Default != nil {
 		if detail, fresh, err := cache.Default.PackageDetail(pkg.Manager, pkgID, pkg.Version); err == nil && fresh {
 			return detail, nil
@@ -604,11 +607,11 @@ func (a *App) PackageDetail(pkg manager.Package) (manager.Detail, error) {
 	return detail, nil
 }
 
-func (a *App) ListPackageVersions(managerID string, name string) ([]string, error) {
-	slog.InfoContext(a.ctx, "listing package versions", "manager", managerID, "package", name)
-	versions, err := registry.Instance.ListPackageVersions(managerID, manager.Package{Name: name})
+func (a *App) ListPackageVersions(pkg manager.Package) ([]string, error) {
+	slog.InfoContext(a.ctx, "listing package versions", "manager", pkg.Manager, "package", pkg.Name)
+	versions, err := registry.Instance.ListPackageVersions(pkg.Manager, pkg)
 	if err != nil {
-		slog.ErrorContext(a.ctx, "failed to list package versions", "manager", managerID, "package", name, "error", err)
+		slog.ErrorContext(a.ctx, "failed to list package versions", "manager", pkg.Manager, "package", pkg.Name, "error", err)
 		return nil, err
 	}
 	return versions, nil
@@ -877,9 +880,14 @@ func (a *App) runRegistryAction(ctx context.Context, kind tasks.Kind, pkg manage
 // rather than exposing an ID.
 func (a *App) beginTask(kind tasks.Kind, pkg manager.Package, opt manager.ActionOptions) *tasks.Task {
 	oldVersion, newVersion := taskVersions(kind, pkg, opt)
+	pkgID := pkg.CanonicalID()
+	if registry.Instance != nil {
+		pkgID = registry.Instance.PackageID(pkg)
+	}
 	return tasks.Default.Begin(a.runCtx, kind, tasks.Target{
 		ManagerID:   pkg.Manager,
 		ManagerName: a.managerLabel(pkg.Manager),
+		PackageID:   pkgID,
 		Name:        pkg.Name,
 		Fullname:    pkg.Fullname,
 		Version:     oldVersion,

@@ -149,17 +149,21 @@ func (a Adapter) Uninstall(pkgs []manager.Package, opt manager.ActionOptions) (m
 	return a.runElevatedAction(args, "Uninstalled Mac App Store app(s)")
 }
 
-// resolvePackageIDs ensures each target carries a numeric App ID in Fullname
-// even when called from an older persisted task retry that only saved Name.
+// resolvePackageIDs ensures each target carries a numeric App ID in both ID and
+// Fullname even when called from an older persisted task retry that only saved Name.
 func (a Adapter) resolvePackageIDs(pkgs []manager.Package, searchStore bool) []manager.Package {
 	out := make([]manager.Package, len(pkgs))
 	for i, pkg := range pkgs {
-		if id := masAppID(pkg); !isDigits(id) && strings.TrimSpace(pkg.Name) != "" {
+		if masNumericAppID(pkg) == "" && strings.TrimSpace(pkg.Name) != "" {
 			if entry, ok := a.findInstalledByName(pkg.Name); ok {
-				pkg.Fullname = strconv.FormatInt(entry.AdamID, 10)
+				id := strconv.FormatInt(entry.AdamID, 10)
+				pkg.ID = id
+				pkg.Fullname = id
 			} else if searchStore {
 				if entry, ok := a.findStoreByName(pkg.Name); ok {
-					pkg.Fullname = strconv.FormatInt(entry.AdamID, 10)
+					id := strconv.FormatInt(entry.AdamID, 10)
+					pkg.ID = id
+					pkg.Fullname = id
 				}
 			}
 		}
@@ -201,8 +205,17 @@ func (a Adapter) runElevatedAction(args []string, successMsg string) (manager.Ac
 	return manager.SuccessResult(successMsg), nil
 }
 
+func masNumericAppID(pkg manager.Package) string {
+	for _, candidate := range []string{pkg.ID, pkg.Fullname, pkg.Name} {
+		if id := strings.TrimSpace(candidate); isDigits(id) {
+			return id
+		}
+	}
+	return ""
+}
+
 func masAppID(pkg manager.Package) string {
-	return cmp.Or(strings.TrimSpace(pkg.ID), strings.TrimSpace(pkg.Fullname), strings.TrimSpace(pkg.Name))
+	return cmp.Or(masNumericAppID(pkg), strings.TrimSpace(pkg.ID), strings.TrimSpace(pkg.Fullname), strings.TrimSpace(pkg.Name))
 }
 
 func masActionArgs(subcommand string, pkgs []manager.Package, dryRun bool) ([]string, error) {

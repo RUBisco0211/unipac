@@ -18,10 +18,7 @@ func (a Adapter) Detail(pkg manager.Package) (manager.Detail, error) {
 		Source:  "Mac App Store",
 	}
 
-	appID := strings.TrimSpace(pkg.Fullname)
-	if appID == "" && isDigits(strings.TrimSpace(pkg.Name)) {
-		appID = strings.TrimSpace(pkg.Name)
-	}
+	appID := masNumericAppID(pkg)
 	if appID == "" {
 		// Fallback for callers that only passed the display name: look up the
 		// installed entry once to recover its numeric App ID and bundle path.

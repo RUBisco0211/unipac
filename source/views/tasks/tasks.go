@@ -284,7 +284,12 @@ func (v *View) busy(task tasks.Snapshot) bool {
 	if sig := v.Data.BusySig; sig != nil {
 		sig.Get()
 	}
-	return v.Data.Running(manager.Package{Manager: task.ManagerID, Name: task.Package}) != ""
+	return v.Data.Running(manager.Package{
+		Manager:  task.ManagerID,
+		ID:       task.PackageID,
+		Name:     task.Package,
+		Fullname: task.Fullname,
+	}) != ""
 }
 
 // working reports whether the table is doing work: a task is queued or

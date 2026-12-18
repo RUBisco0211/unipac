@@ -243,10 +243,11 @@ func TestMigrateOldDatabaseToIDPrimaryKey(t *testing.T) {
 	}
 	now := time.Now().Unix()
 	if _, err := db.Exec(`INSERT INTO installed_package_cache
-		(name, fullname, version, manager, installed, detail, detail_fetched_at)
+		(name, fullname, version, latest_version, manager, installed, description, detail, detail_fetched_at)
 		VALUES
-		('Xcode', '497799835', '16.0', 'mas', 1, '{"name":"Xcode","version":"16.0","summary":"Apple IDE"}', ?),
-		('cowsay', '', '6.1', 'pipx', 1, '{"name":"cowsay","version":"6.1","summary":"moo"}', ?)`, now, now); err != nil {
+		('497799835', NULL, '15.0', NULL, 'mas', 1, NULL, '{"name":"Xcode","version":"15.0","summary":"stale"}', ?),
+		('Xcode', ' 497799835 ', '16.0', NULL, 'mas', 1, NULL, '{"name":"Xcode","version":"16.0","summary":"Apple IDE"}', ?),
+		('cowsay', NULL, '6.1', NULL, 'pipx', 1, NULL, '{"name":"cowsay","version":"6.1","summary":"moo"}', ?)`, now-100, now, now); err != nil {
 		t.Fatalf("seed legacy rows: %v", err)
 	}
 	_ = db.Close()
@@ -255,6 +256,14 @@ func TestMigrateOldDatabaseToIDPrimaryKey(t *testing.T) {
 		t.Fatalf("Init on legacy (name, manager) database: %v", err)
 	}
 	t.Cleanup(func() { _ = cache.Default.Close() })
+
+	// Second Init on the already-migrated database must be a clean no-op.
+	if err := cache.Default.Close(); err != nil {
+		t.Fatalf("close after first Init: %v", err)
+	}
+	if err := cache.Init(ctx, cache.DefaultConfig()); err != nil {
+		t.Fatalf("second Init on migrated database: %v", err)
+	}
 
 	rows, err := cache.Default.List()
 	if err != nil {

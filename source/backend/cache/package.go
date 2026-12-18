@@ -77,6 +77,9 @@ func (m *Cache) migrateToIDPrimaryKey() (err error) {
 		}
 	}()
 
+	if _, err = tx.ExecContext(m.ctx, `DROP TABLE IF EXISTS installed_package_cache_v1`); err != nil {
+		return err
+	}
 	if _, err = tx.ExecContext(m.ctx, `ALTER TABLE installed_package_cache RENAME TO installed_package_cache_v1`); err != nil {
 		return err
 	}
@@ -86,9 +89,10 @@ func (m *Cache) migrateToIDPrimaryKey() (err error) {
 	if _, err = tx.ExecContext(m.ctx, `INSERT OR REPLACE INTO installed_package_cache
 		(id, name, fullname, version, latest_version, manager, installed, outdated, description, detail, detail_fetched_at)
 		SELECT
-			CASE WHEN manager = 'mas' AND fullname IS NOT NULL AND fullname != '' THEN fullname ELSE name END,
+			CASE WHEN manager = 'mas' AND fullname IS NOT NULL AND TRIM(fullname) != '' THEN TRIM(fullname) ELSE name END,
 			name, COALESCE(fullname, ''), version, COALESCE(latest_version, ''), manager, installed, outdated, COALESCE(description, ''), detail, detail_fetched_at
-		FROM installed_package_cache_v1`); err != nil {
+		FROM installed_package_cache_v1
+		ORDER BY COALESCE(detail_fetched_at, 0) ASC`); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(m.ctx, `DROP TABLE installed_package_cache_v1`); err != nil {

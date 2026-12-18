@@ -14,7 +14,7 @@ import (
 // to `pnpm root -g`).
 func (a *Adapter) Detail(pkg manager.Package) (manager.Detail, error) {
 	detail, err := npmregistry.Detail(a.ctx, pkg.Name, pkg.Version)
-	if pkg.Name != "" {
+	if pkg.Installed && pkg.Name != "" {
 		if concrete := a.concretePackagePath(pkg.Name); concrete != "" {
 			detail.Path = concrete
 		} else if nm := a.globalNodeModules(); nm != "" {

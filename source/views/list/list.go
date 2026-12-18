@@ -906,7 +906,7 @@ func (l *View) rowMenu(m *ui.Menu, pkg manager.Package) {
 // clicks on the same row.
 func (l *View) open(pkg manager.Package) {
 	if current, ok := l.Page.Pkg(); ok && l.Page.Open.Peek() &&
-		current.Name == pkg.Name && current.Manager == pkg.Manager {
+		inventory.Key(current) == inventory.Key(pkg) {
 		return
 	}
 	l.Page.Show(pkg)

@@ -418,6 +418,17 @@ func TestNewestTaskFindsTheTaskJustRun(t *testing.T) {
 	if got := newestTask(list, []manager.Package{{Manager: "cargo", Name: "bun"}}); got != "" {
 		t.Fatalf("task = %q, want none", got)
 	}
+
+	sameName := []tasks.Snapshot{
+		{ID: "31", ManagerID: "mas", PackageID: "111", Package: "Notes"},
+		{ID: "32", ManagerID: "mas", PackageID: "222", Package: "Notes"},
+	}
+	if got := newestTask(sameName, []manager.Package{{Manager: "mas", ID: "111", Name: "Notes"}}); got != "31" {
+		t.Fatalf("same-name mas task 111 = %q, want 31", got)
+	}
+	if got := newestTask(sameName, []manager.Package{{Manager: "mas", ID: "222", Name: "Notes"}}); got != "32" {
+		t.Fatalf("same-name mas task 222 = %q, want 32", got)
+	}
 }
 
 // stubService answers the two calls opening a task makes; the embedded

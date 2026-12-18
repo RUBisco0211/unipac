@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS package_tasks (
     state        TEXT    NOT NULL,
     manager_id   TEXT    NOT NULL,
     manager_name TEXT    NOT NULL,
+    package_id   TEXT    NOT NULL DEFAULT '',
     package      TEXT    NOT NULL,
     fullname     TEXT    NOT NULL DEFAULT '',
     version      TEXT    NOT NULL DEFAULT '',

@@ -2,6 +2,7 @@ package golang
 
 import (
 	"context"
+	"fmt"
 	"path"
 	"strconv"
 	"strings"
@@ -34,7 +35,8 @@ func escapeModulePath(modPath string) string {
 
 // resolveProxyBases returns the ordered list of HTTP(S) proxy URLs from
 // GOPROXY, stopping at "direct" or "off". An empty GOPROXY defaults to
-// proxy.golang.org.
+// proxy.golang.org. Both ',' and '|' are intentionally treated as fallback
+// separators for best-effort outdated checks.
 func resolveProxyBases(goproxy string) []string {
 	goproxy = strings.TrimSpace(goproxy)
 	if goproxy == "" {
@@ -112,7 +114,11 @@ func fetchLatestVersion(ctx context.Context, proxyBases []string, modPath string
 		var doc proxyLatestResponse
 		err := util.GetJSON(ctx, util.HTTPClient(), url, &doc)
 		if err == nil {
-			return strings.TrimSpace(doc.Version), nil
+			if version := strings.TrimSpace(doc.Version); version != "" {
+				return version, nil
+			}
+			lastErr = fmt.Errorf("empty version from %s", url)
+			continue
 		}
 		lastErr = err
 	}
