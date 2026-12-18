@@ -186,27 +186,30 @@ func (a Adapter) ListOutdated() ([]manager.Package, error) {
 	if err != nil {
 		return nil, err
 	}
-	proxyBase := resolveProxyBase(env.GOPROXY)
-	if proxyBase == "" {
+	proxyBases := resolveProxyBases(env.GOPROXY)
+	if len(proxyBases) == 0 {
 		return nil, nil
 	}
 	installed, err := scanInstalledBinaries(resolveBinDir(env), a.info.ID)
 	if err != nil || len(installed) == 0 {
 		return nil, err
 	}
-	return checkOutdated(a.ctx, installed, proxyBase, env.GOPRIVATE, env.GONOPROXY), nil
+	return checkOutdated(a.ctx, installed, proxyBases, env.GOPRIVATE, env.GONOPROXY)
 }
 
-func checkOutdated(ctx context.Context, installed []installedBinary, proxyBase, goprivate, gonoproxy string) []manager.Package {
-	if proxyBase == "" || len(installed) == 0 {
-		return nil
+func checkOutdated(ctx context.Context, installed []installedBinary, proxyBases []string, goprivate, gonoproxy string) ([]manager.Package, error) {
+	if len(proxyBases) == 0 || len(installed) == 0 {
+		return nil, nil
 	}
 	workers := min(outdatedConcurrency, len(installed))
 	jobs := make(chan installedBinary, len(installed))
 	var (
-		mu       sync.Mutex
-		outdated []manager.Package
-		wg       sync.WaitGroup
+		mu        sync.Mutex
+		outdated  []manager.Package
+		attempted int
+		succeeded int
+		firstErr  error
+		wg        sync.WaitGroup
 	)
 	for range workers {
 		wg.Add(1)
@@ -223,15 +226,27 @@ func checkOutdated(ctx context.Context, installed []installedBinary, proxyBase, 
 				if modPath == "" || isPrivateModule(modPath, goprivate, gonoproxy) {
 					continue
 				}
-				latest, err := fetchLatestVersion(ctx, proxyBase, modPath)
-				if err != nil || !isNewerVersion(bin.pkg.Version, latest) {
+				mu.Lock()
+				attempted++
+				mu.Unlock()
+
+				latest, err := fetchLatestVersion(ctx, proxyBases, modPath)
+				if err != nil {
+					mu.Lock()
+					if firstErr == nil {
+						firstErr = err
+					}
+					mu.Unlock()
 					continue
 				}
-				pkg := bin.pkg
-				pkg.LatestVersion = latest
-				pkg.Outdated = true
 				mu.Lock()
-				outdated = append(outdated, pkg)
+				succeeded++
+				if isNewerVersion(bin.pkg.Version, latest) {
+					pkg := bin.pkg
+					pkg.LatestVersion = latest
+					pkg.Outdated = true
+					outdated = append(outdated, pkg)
+				}
 				mu.Unlock()
 			}
 		}()
@@ -241,7 +256,13 @@ func checkOutdated(ctx context.Context, installed []installedBinary, proxyBase, 
 	}
 	close(jobs)
 	wg.Wait()
-	return outdated
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if attempted > 0 && succeeded == 0 && firstErr != nil {
+		return nil, firstErr
+	}
+	return outdated, nil
 }
 
 func (a Adapter) Search(string) ([]manager.Package, error) {

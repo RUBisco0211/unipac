@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"sync"
 	"testing"
 
@@ -24,22 +25,22 @@ func TestEscapeModulePath(t *testing.T) {
 	}
 }
 
-func TestResolveProxyBase(t *testing.T) {
+func TestResolveProxyBases(t *testing.T) {
 	cases := []struct {
 		in   string
-		want string
+		want []string
 	}{
-		{"", defaultGoProxy},
-		{"https://proxy.golang.org,direct", "https://proxy.golang.org"},
-		{"https://goproxy.cn/|direct", "https://goproxy.cn"},
-		{"off", ""},
-		{"OFF", ""},
-		{"direct", ""},
-		{"direct,https://goproxy.io", ""},
+		{"", []string{defaultGoProxy}},
+		{"https://proxy.golang.org,direct", []string{"https://proxy.golang.org"}},
+		{"https://goproxy.cn/|https://proxy.golang.org,direct", []string{"https://goproxy.cn", "https://proxy.golang.org"}},
+		{"off", nil},
+		{"OFF", nil},
+		{"direct", nil},
+		{"direct,https://goproxy.io", nil},
 	}
 	for _, tc := range cases {
-		if got := resolveProxyBase(tc.in); got != tc.want {
-			t.Errorf("resolveProxyBase(%q) = %q, want %q", tc.in, got, tc.want)
+		if got := resolveProxyBases(tc.in); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("resolveProxyBases(%q) = %v, want %v", tc.in, got, tc.want)
 		}
 	}
 }
@@ -120,7 +121,10 @@ func TestCheckOutdatedQueriesProxyAndSkipsPrivate(t *testing.T) {
 		},
 	}
 
-	outdated := checkOutdated(context.Background(), installed, srv.URL, "corp.example.com", "")
+	outdated, err := checkOutdated(context.Background(), installed, []string{srv.URL}, "corp.example.com", "")
+	if err != nil {
+		t.Fatalf("checkOutdated: %v", err)
+	}
 	if len(outdated) != 1 {
 		t.Fatalf("outdated = %+v, want 1 item", outdated)
 	}
@@ -131,5 +135,33 @@ func TestCheckOutdatedQueriesProxyAndSkipsPrivate(t *testing.T) {
 		if path == "/corp.example.com/pkg/internal/@latest" {
 			t.Error("private module was sent to proxy")
 		}
+	}
+}
+
+func TestCheckOutdatedFallbackAndAllFailed(t *testing.T) {
+	failSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+	}))
+	defer failSrv.Close()
+
+	okSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"Version":"v2.0.0"}`))
+	}))
+	defer okSrv.Close()
+
+	bins := []installedBinary{{
+		pkg:     manager.Package{Name: "tool", Fullname: "example.com/tool", Version: "v1.0.0", Manager: "go", Installed: true},
+		modPath: "example.com/tool",
+	}}
+
+	// Falls back to the second proxy when the first fails.
+	outdated, err := checkOutdated(context.Background(), bins, []string{failSrv.URL, okSrv.URL}, "", "")
+	if err != nil || len(outdated) != 1 || outdated[0].LatestVersion != "v2.0.0" {
+		t.Fatalf("fallback = (%+v, %v), want 1 outdated v2.0.0", outdated, err)
+	}
+
+	// Returns an error instead of a false empty result when every check fails.
+	if _, err := checkOutdated(context.Background(), bins, []string{failSrv.URL}, "", ""); err == nil {
+		t.Fatal("expected error when all proxy checks fail")
 	}
 }

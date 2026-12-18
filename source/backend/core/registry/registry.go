@@ -264,12 +264,18 @@ func (reg *Registry) mergeOutdatedPackages(pkgs []manager.Package, list []manage
 			item.Manager = adp.Info().ID
 			item.Installed = true
 			item.Outdated = true
-			pos, ok := index[packageKey(item.Manager, item.Name)]
-			if !ok && item.Fullname != "" {
+			var (
+				pos int
+				ok  bool
+			)
+			if item.Fullname != "" {
 				fk := packageKey(item.Manager, item.Fullname)
 				if !fullAmbiguous[fk] {
 					pos, ok = fullIndex[fk]
 				}
+			}
+			if !ok {
+				pos, ok = index[packageKey(item.Manager, item.Name)]
 			}
 			if !ok {
 				// The installed list is the inventory. An outdated entry it does

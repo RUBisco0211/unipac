@@ -32,30 +32,31 @@ func escapeModulePath(modPath string) string {
 	return b.String()
 }
 
-// resolveProxyBase returns the first HTTP(S) proxy URL configured in GOPROXY,
-// or "" when proxy lookups are disabled ("off"). An empty GOPROXY defaults to
+// resolveProxyBases returns the ordered list of HTTP(S) proxy URLs from
+// GOPROXY, stopping at "direct" or "off". An empty GOPROXY defaults to
 // proxy.golang.org.
-func resolveProxyBase(goproxy string) string {
+func resolveProxyBases(goproxy string) []string {
 	goproxy = strings.TrimSpace(goproxy)
 	if goproxy == "" {
-		return defaultGoProxy
+		return []string{defaultGoProxy}
 	}
 	fields := strings.FieldsFunc(goproxy, func(r rune) bool {
 		return r == ',' || r == '|'
 	})
+	var bases []string
 	for _, entry := range fields {
 		entry = strings.TrimSpace(entry)
 		if entry == "" {
 			continue
 		}
 		if strings.EqualFold(entry, "off") || strings.EqualFold(entry, "direct") {
-			return ""
+			break
 		}
 		if strings.HasPrefix(entry, "https://") || strings.HasPrefix(entry, "http://") {
-			return strings.TrimRight(entry, "/")
+			bases = append(bases, strings.TrimRight(entry, "/"))
 		}
 	}
-	return ""
+	return bases
 }
 
 // isPrivateModule reports whether modPath should bypass the module proxy
@@ -100,13 +101,22 @@ func matchPrefixPattern(pattern, target string) bool {
 	return false
 }
 
-func fetchLatestVersion(ctx context.Context, proxyBase, modPath string) (string, error) {
-	url := strings.TrimRight(proxyBase, "/") + "/" + escapeModulePath(modPath) + "/@latest"
-	var doc proxyLatestResponse
-	if err := util.GetJSON(ctx, util.HTTPClient(), url, &doc); err != nil {
-		return "", err
+func fetchLatestVersion(ctx context.Context, proxyBases []string, modPath string) (string, error) {
+	escaped := escapeModulePath(modPath)
+	var lastErr error
+	for _, base := range proxyBases {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		url := strings.TrimRight(base, "/") + "/" + escaped + "/@latest"
+		var doc proxyLatestResponse
+		err := util.GetJSON(ctx, util.HTTPClient(), url, &doc)
+		if err == nil {
+			return strings.TrimSpace(doc.Version), nil
+		}
+		lastErr = err
 	}
-	return strings.TrimSpace(doc.Version), nil
+	return "", lastErr
 }
 
 // isNewerVersion reports whether latest is strictly newer than installed.

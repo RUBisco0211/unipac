@@ -53,8 +53,8 @@ func (a Adapter) Detail(pkg manager.Package) (manager.Detail, error) {
 		modPath = pkgPath
 	}
 	if modPath != "" {
-		if proxyBase := resolveProxyBase(env.GOPROXY); proxyBase != "" && !isPrivateModule(modPath, env.GOPRIVATE, env.GONOPROXY) {
-			if latest, latestErr := fetchLatestVersion(a.ctx, proxyBase, modPath); latestErr == nil && latest != "" {
+		if proxyBases := resolveProxyBases(env.GOPROXY); len(proxyBases) > 0 && !isPrivateModule(modPath, env.GOPRIVATE, env.GONOPROXY) {
+			if latest, latestErr := fetchLatestVersion(a.ctx, proxyBases, modPath); latestErr == nil && latest != "" {
 				detail.Latest = latest
 			}
 		}
