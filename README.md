@@ -35,13 +35,17 @@ binary, no webview, no JavaScript.
 - Homebrew
 - Bun
 - npm
+- pnpm
 - pip
 - pipx
 - Cargo
-- UV Tool
+- Go
+- Mac App Store (`mas`)
+- uv tool
 
-Support is uneven: Homebrew, bun and npm are the most complete; pip, pipx, Cargo
-and UV Tool are narrower. Each manager's page says what it can and cannot do.
+Support is uneven: Homebrew, Bun, npm, and Mac App Store are the most complete;
+pnpm, pip, pipx, Cargo, Go, and uv tool are narrower. Each manager's page says
+what it can and cannot do.
 
 ## Install
 
@@ -93,8 +97,8 @@ Repository rules and the checks a change must pass are in
 
 - Not production ready: some actions need permissions the app cannot ask for.
 - Opening the window and refreshing depend on the managers' commands answering.
-- npm is the only manager whose version list UniPac reads, and the Python and
-  Cargo managers cannot be searched.
+- npm is the only manager whose version list UniPac reads, and several managers
+  (pip, pipx, uv tool, pnpm, Cargo, and Go) do not provide search.
 - Releases are macOS arm64 only.
 
 ## License

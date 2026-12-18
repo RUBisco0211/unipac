@@ -436,6 +436,74 @@ Uninstall and update support multiple names in one command:
 
 Use direct argv and avoid shell interpolation. Do not set `UV_TOOL_DIR` in production code, because that would redirect the user's real uv tool inventory. Tests may set `UV_TOOL_DIR` and `UV_CACHE_DIR` to temporary directories.
 
+## Go Adapter
+
+Manage Go binaries installed via `go install` under `GOBIN` (or `GOPATH/bin`).
+
+Metadata:
+
+- `ID`: `go`
+- `Name`: `Go`
+- `ExecName`: `go`
+- `Website`: `https://go.dev`
+
+Capabilities:
+
+- Enable `ListInstalled`, `ListOutdated`, `Detail`, `Install`, `Uninstall`, and `Update`.
+- Disable `Search` and `ListVersions`.
+
+Implementation notes:
+
+- Preflight uses `go version` (not `--version`).
+- `ListInstalled` inspects binaries in `GOBIN`/`GOPATH/bin` with `go version -m` to extract binary name (`Name`), installable main package path (`Fullname`), and module version (`Version`).
+- `ListOutdated` and `Detail` query the configured `GOPROXY` fallback chain (respecting `GOPRIVATE`/`GONOPROXY`) and redact URL credentials from any error message.
+- `Update` runs `go install <fullname>@latest`; `Uninstall` removes the binary from the install directory after validating the filename.
+
+## Mac App Store (`mas`) Adapter
+
+Manage Mac App Store applications on macOS via `mas`.
+
+Metadata:
+
+- `ID`: `mas`
+- `Name`: `mas`
+- `ExecName`: `mas`
+- `Website`: `https://github.com/mas-cli/mas`
+
+Capabilities:
+
+- Enable `ListInstalled`, `ListOutdated`, `Search`, `Detail`, `Install`, `Uninstall`, and `Update`.
+- Disable `ListVersions`.
+
+Implementation notes:
+
+- Implements `manager.IdentifiableAdapter` (`PackageID`) using the numeric App Store `adamID` (stored in `Package.ID` and `Package.Fullname`), because App Store display names are not unique.
+- Uses `MAS_NO_AUTO_INDEX=1` to avoid Spotlight indexing overhead during `mas` commands.
+- `Install` falls back to `mas get` when `mas install` reports an unacquired free app (`No downloads initiated`).
+- `Install`, `Update`, and `Uninstall` run through the elevation helper when administrator privileges are required.
+
+## pnpm Adapter
+
+Manage globally installed pnpm packages.
+
+Metadata:
+
+- `ID`: `pnpm`
+- `Name`: `pnpm`
+- `ExecName`: `pnpm`
+- `Website`: `https://pnpm.io`
+
+Capabilities:
+
+- Enable `ListInstalled`, `ListOutdated`, `Detail`, `Install`, `Uninstall`, and `Update`.
+- Disable `Search` and `ListVersions`.
+
+Implementation notes:
+
+- `ListInstalled` parses `pnpm list -g --depth=0 --json`; `ListOutdated` parses `pnpm outdated -g --format json` (tolerating non-zero exit when outdated packages exist).
+- `Detail` reads registry metadata from `internal/npmregistry` and attaches the concrete global install path only when `pkg.Installed` is true.
+- `Install`/`Update`/`Uninstall` run `pnpm add -g` / `pnpm remove -g`.
+
 ## Suggested Implementation Order
 
 1. Fix shared manager correctness issues:

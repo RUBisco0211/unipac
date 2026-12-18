@@ -5,6 +5,19 @@ GitHub release's notes, which the update window shows, and `mygo build` reads it
 when it publishes an update, so a version without a section cannot be released.
 It is written when the version is cut, and it lists what that version ships.
 
+## 0.5.2 — 2026-12-18
+
+- Added support for **Go** (`go install` binaries), **Mac App Store** (`mas`),
+  and **pnpm** global packages.
+- Normalized package manager display names (`npm`, `pip`, `pipx`, `uv tool`,
+  `mas`), and added availability status dots and header icons in Settings.
+- Unified the manager filter menu across the Installed and Outdated lists,
+  aligned sidebar scrollbars, and refined error toast button layout.
+- Fixed Mac App Store apps that share a display name colliding in lists,
+  search results, detail pages, and task retries.
+- Fixed Go update checks to follow configured `GOPROXY` fallback chains and
+  report proxy failures without exposing credentials.
+
 ## 0.5.1 — 2026-12-17
 
 - Package installs, updates, and removals that require administrator permission
