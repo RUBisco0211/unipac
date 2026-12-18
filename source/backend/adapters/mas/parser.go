@@ -89,9 +89,11 @@ func parseMasInstalled(output string, managerID string) ([]manager.Package, erro
 		if entry.AdamID <= 0 || name == "" {
 			continue
 		}
+		id := strconv.FormatInt(entry.AdamID, 10)
 		pkgs = append(pkgs, manager.Package{
+			ID:          id,
 			Name:        name,
-			Fullname:    strconv.FormatInt(entry.AdamID, 10),
+			Fullname:    id,
 			Version:     strings.TrimSpace(entry.Version),
 			Manager:     managerID,
 			Installed:   true,
@@ -112,9 +114,11 @@ func parseMasOutdated(output string, managerID string) ([]manager.Package, error
 		if entry.AdamID <= 0 || name == "" {
 			continue
 		}
+		id := strconv.FormatInt(entry.AdamID, 10)
 		pkgs = append(pkgs, manager.Package{
+			ID:            id,
 			Name:          name,
-			Fullname:      strconv.FormatInt(entry.AdamID, 10),
+			Fullname:      id,
 			Version:       strings.TrimSpace(entry.Version),
 			LatestVersion: strings.TrimSpace(entry.NewVersion),
 			Manager:       managerID,
@@ -143,9 +147,11 @@ func parseMasSearch(output string, managerID string) ([]manager.Package, error) 
 		if entry.AdamID <= 0 || name == "" {
 			continue
 		}
+		id := strconv.FormatInt(entry.AdamID, 10)
 		pkgs = append(pkgs, manager.Package{
+			ID:          id,
 			Name:        name,
-			Fullname:    strconv.FormatInt(entry.AdamID, 10),
+			Fullname:    id,
 			Version:     strings.TrimSpace(entry.Version),
 			Manager:     managerID,
 			Installed:   false,

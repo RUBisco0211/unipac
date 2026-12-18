@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/RUBisco0211/unipac/source/backend/cache"
 	"github.com/RUBisco0211/unipac/source/backend/core/manager"
@@ -214,5 +215,142 @@ func TestSavePackageDetailDescribesTheRow(t *testing.T) {
 				t.Errorf("ripgrep description = %q, want the scan's own", row.Description)
 			}
 		}
+	}
+}
+
+// A legacy database keyed by (name, manager) migrates to (id, manager) while
+// preserving cached details and using fullname as id for mas rows.
+func TestMigrateOldDatabaseToIDPrimaryKey(t *testing.T) {
+	ctx := context.Background()
+	util.AppRoot = t.TempDir()
+	path := filepath.Join(util.AppRoot, cache.DefaultConfig().Path)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+
+	db, err := sqlx.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	_, err = db.Exec(`CREATE TABLE installed_package_cache (
+		name TEXT NOT NULL, fullname TEXT, version TEXT NOT NULL, latest_version TEXT,
+		manager TEXT NOT NULL, installed INTEGER NOT NULL DEFAULT 1,
+		outdated INTEGER NOT NULL DEFAULT 0, description TEXT,
+		detail TEXT, detail_fetched_at INTEGER,
+		PRIMARY KEY(name, manager))`)
+	if err != nil {
+		t.Fatalf("create legacy table: %v", err)
+	}
+	now := time.Now().Unix()
+	if _, err := db.Exec(`INSERT INTO installed_package_cache
+		(name, fullname, version, manager, installed, detail, detail_fetched_at)
+		VALUES
+		('Xcode', '497799835', '16.0', 'mas', 1, '{"name":"Xcode","version":"16.0","summary":"Apple IDE"}', ?),
+		('cowsay', '', '6.1', 'pipx', 1, '{"name":"cowsay","version":"6.1","summary":"moo"}', ?)`, now, now); err != nil {
+		t.Fatalf("seed legacy rows: %v", err)
+	}
+	_ = db.Close()
+
+	if err := cache.Init(ctx, cache.DefaultConfig()); err != nil {
+		t.Fatalf("Init on legacy (name, manager) database: %v", err)
+	}
+	t.Cleanup(func() { _ = cache.Default.Close() })
+
+	rows, err := cache.Default.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("List returned %d rows, want 2", len(rows))
+	}
+	byKey := map[string]manager.Package{}
+	for _, r := range rows {
+		byKey[r.Key()] = r
+	}
+	if got, ok := byKey["mas:497799835"]; !ok || got.ID != "497799835" || got.Name != "Xcode" {
+		t.Errorf("migrated mas row = %+v (ok=%v), want id=497799835 name=Xcode", got, ok)
+	}
+	if got, ok := byKey["pipx:cowsay"]; !ok || got.ID != "cowsay" {
+		t.Errorf("migrated pipx row = %+v (ok=%v), want id=cowsay", got, ok)
+	}
+	if detail, fresh, err := cache.Default.PackageDetail("mas", "497799835", "16.0"); err != nil || !fresh || detail.Summary != "Apple IDE" {
+		t.Errorf("migrated mas detail = %+v fresh=%v err=%v", detail, fresh, err)
+	}
+}
+
+// Two packages under the same manager can share a display name when their
+// adapter-scoped IDs differ; both rows and their cached details stay distinct.
+func TestDuplicateDisplayNamesCoexistByID(t *testing.T) {
+	ctx := context.Background()
+	util.AppRoot = t.TempDir()
+	if err := cache.Init(ctx, cache.DefaultConfig()); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	t.Cleanup(func() { _ = cache.Default.Close() })
+
+	pkgs := []manager.Package{
+		{ID: "111", Name: "Notes", Fullname: "111", Version: "1.0", Manager: "mas", Installed: true},
+		{ID: "222", Name: "Notes", Fullname: "222", Version: "2.0", Manager: "mas", Installed: true},
+	}
+	if err := cache.Default.UpdateCache(pkgs); err != nil {
+		t.Fatalf("UpdateCache: %v", err)
+	}
+
+	rows, err := cache.Default.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("List returned %d rows, want 2", len(rows))
+	}
+
+	if err := cache.Default.SavePackageDetail("mas", "111", "1.0",
+		manager.Detail{Name: "Notes", Version: "1.0", Summary: "first app"}); err != nil {
+		t.Fatalf("SavePackageDetail 111: %v", err)
+	}
+	if err := cache.Default.SavePackageDetail("mas", "222", "2.0",
+		manager.Detail{Name: "Notes", Version: "2.0", Summary: "second app"}); err != nil {
+		t.Fatalf("SavePackageDetail 222: %v", err)
+	}
+
+	d1, fresh1, err := cache.Default.PackageDetail("mas", "111", "1.0")
+	if err != nil || !fresh1 || d1.Summary != "first app" {
+		t.Errorf("detail 111 = %+v fresh=%v err=%v", d1, fresh1, err)
+	}
+	d2, fresh2, err := cache.Default.PackageDetail("mas", "222", "2.0")
+	if err != nil || !fresh2 || d2.Summary != "second app" {
+		t.Errorf("detail 222 = %+v fresh=%v err=%v", d2, fresh2, err)
+	}
+}
+
+// Replacing a binary with a different module at the same version invalidates
+// the cached detail because fullname changed.
+func TestUpdateCacheInvalidatesDetailWhenFullnameChanges(t *testing.T) {
+	ctx := context.Background()
+	util.AppRoot = t.TempDir()
+	if err := cache.Init(ctx, cache.DefaultConfig()); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	t.Cleanup(func() { _ = cache.Default.Close() })
+
+	first := []manager.Package{
+		{ID: "tool", Name: "tool", Fullname: "example.com/a/tool", Version: "v1.0.0", Manager: "go", Installed: true},
+	}
+	if err := cache.Default.UpdateCache(first); err != nil {
+		t.Fatalf("UpdateCache first: %v", err)
+	}
+	if err := cache.Default.SavePackageDetail("go", "tool", "v1.0.0",
+		manager.Detail{Name: "tool", Version: "v1.0.0", Summary: "module a"}); err != nil {
+		t.Fatalf("SavePackageDetail: %v", err)
+	}
+
+	replaced := []manager.Package{
+		{ID: "tool", Name: "tool", Fullname: "example.com/b/tool", Version: "v1.0.0", Manager: "go", Installed: true},
+	}
+	if err := cache.Default.UpdateCache(replaced); err != nil {
+		t.Fatalf("UpdateCache replaced: %v", err)
+	}
+	if _, fresh, err := cache.Default.PackageDetail("go", "tool", "v1.0.0"); err != nil || fresh {
+		t.Errorf("detail survived fullname change: fresh=%v err=%v", fresh, err)
 	}
 }

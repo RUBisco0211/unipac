@@ -584,8 +584,9 @@ func (a *App) SearchPackages(keyword string, managerIDs []string) (manager.Searc
 // for them, not while scanning, and kept in the cache beside the package: a scan
 // that finds the same version keeps them, and an upgrade replaces them.
 func (a *App) PackageDetail(pkg manager.Package) (manager.Detail, error) {
+	pkgID := pkg.CanonicalID()
 	if cache.Default != nil {
-		if detail, fresh, err := cache.Default.PackageDetail(pkg.Manager, pkg.Name, pkg.Version); err == nil && fresh {
+		if detail, fresh, err := cache.Default.PackageDetail(pkg.Manager, pkgID, pkg.Version); err == nil && fresh {
 			return detail, nil
 		}
 	}
@@ -596,7 +597,7 @@ func (a *App) PackageDetail(pkg manager.Package) (manager.Detail, error) {
 		return detail, err
 	}
 	if cache.Default != nil {
-		if saveErr := cache.Default.SavePackageDetail(pkg.Manager, pkg.Name, pkg.Version, detail); saveErr != nil {
+		if saveErr := cache.Default.SavePackageDetail(pkg.Manager, pkgID, pkg.Version, detail); saveErr != nil {
 			slog.WarnContext(a.ctx, "could not keep the package detail", "manager", pkg.Manager, "package", pkg.Name, "error", saveErr)
 		}
 	}

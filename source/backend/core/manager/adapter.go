@@ -3,6 +3,7 @@ package manager
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/RUBisco0211/unipac/source/backend/util"
 )
@@ -56,6 +57,26 @@ type Adapter interface {
 // later one's.
 type ContextualAdapter interface {
 	WithContext(ctx context.Context) Adapter
+}
+
+// IdentifiableAdapter is implemented by an adapter whose packages carry a
+// manager-scoped unique identifier distinct from their display Name (for
+// example, numeric App Store IDs in mas). Adapters that do not implement it
+// default to Package.CanonicalID() (ID or Name).
+type IdentifiableAdapter interface {
+	PackageID(pkg Package) string
+}
+
+// PackageID returns the manager-scoped unique identifier for pkg according to a.
+func PackageID(a Adapter, pkg Package) string {
+	if a != nil {
+		if idAdp, ok := a.(IdentifiableAdapter); ok {
+			if id := strings.TrimSpace(idAdp.PackageID(pkg)); id != "" {
+				return id
+			}
+		}
+	}
+	return pkg.CanonicalID()
 }
 
 // AdapterConstructor builds one adapter. It must stay cheap and free of I/O:

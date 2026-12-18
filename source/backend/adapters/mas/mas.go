@@ -1,6 +1,7 @@
 package mas
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"runtime"
@@ -39,6 +40,12 @@ func NewAdapter(ctx context.Context) manager.Adapter {
 
 func (a Adapter) Info() *manager.Info {
 	return a.info
+}
+
+// PackageID returns the Mac App Store's unique numeric ADAM ID for pkg,
+// separating identity from the display Name (which is not unique on the store).
+func (a Adapter) PackageID(pkg manager.Package) string {
+	return cmp.Or(strings.TrimSpace(pkg.ID), strings.TrimSpace(pkg.Fullname), strings.TrimSpace(pkg.Name))
 }
 
 // WithContext returns a copy of the adapter whose commands run with ctx, so
@@ -195,10 +202,7 @@ func (a Adapter) runElevatedAction(args []string, successMsg string) (manager.Ac
 }
 
 func masAppID(pkg manager.Package) string {
-	if id := strings.TrimSpace(pkg.Fullname); id != "" {
-		return id
-	}
-	return strings.TrimSpace(pkg.Name)
+	return cmp.Or(strings.TrimSpace(pkg.ID), strings.TrimSpace(pkg.Fullname), strings.TrimSpace(pkg.Name))
 }
 
 func masActionArgs(subcommand string, pkgs []manager.Package, dryRun bool) ([]string, error) {

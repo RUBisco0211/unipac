@@ -380,7 +380,7 @@ func (d *Data) Describe(pkg manager.Package, description string) {
 // InstalledVersion is the version the inventory holds for a package, and false
 // when it holds none. A search result is not installed by definition, so the
 // search page asks this instead.
-func (d *Data) InstalledVersion(managerID, name string) (string, bool) {
+func (d *Data) InstalledVersion(managerID, pkgID string) (string, bool) {
 	if d.installedVersion != d.Version {
 		d.installedVersions = make(map[string]string, len(d.Rows))
 		for _, pkg := range d.Rows {
@@ -388,14 +388,14 @@ func (d *Data) InstalledVersion(managerID, name string) (string, bool) {
 		}
 		d.installedVersion = d.Version
 	}
-	version, ok := d.installedVersions[managerID+":"+name]
+	version, ok := d.installedVersions[managerID+":"+pkgID]
 	return version, ok
 }
 
 // SearchMark says what a search result is relative to the inventory, which is
 // what tells an installed package from one that has a newer version.
 func (d *Data) SearchMark(pkg manager.Package) Mark {
-	have, installed := d.InstalledVersion(pkg.Manager, pkg.Name)
+	have, installed := d.InstalledVersion(pkg.Manager, pkg.CanonicalID())
 	switch {
 	case !installed:
 		return MarkNone
@@ -410,7 +410,7 @@ func (d *Data) SearchMark(pkg manager.Package) Mark {
 
 // Key identifies a package across managers.
 func Key(pkg manager.Package) string {
-	return pkg.Manager + ":" + pkg.Name
+	return pkg.Key()
 }
 
 // Matches reports whether a package matches query, which is compared
