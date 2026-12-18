@@ -1,8 +1,8 @@
 # UniPac
 
 UniPac is a desktop package manager: one place to inspect and act on packages
-installed by Homebrew, Bun, npm, pip, pipx, Cargo and UV Tool, without learning
-each manager's command line.
+installed by Homebrew, Bun, npm, pnpm, pip, pipx, Cargo, Go, Mac App Store and
+UV Tool, without learning each manager's command line.
 
 The window is native Go, drawn by [MyGo](https://github.com/egoist/mygo) 1.0
 with controls from UniPac's own `source/views/kit` component library. One
@@ -72,6 +72,10 @@ Load it (along with `.agents/UI_KIT.md`) before writing or reviewing UI code.
 - All user-visible text goes through the catalogs in `locales/`.
 - Tests live in the package they test. Use `package foo_test` when the test only
   touches exported API; do not add a cross-package test directory.
+- Commit messages describe the actual code changes and behavior fixed or added
+  using Conventional Commits (e.g. `fix(mas): reject non-numeric app IDs`),
+  never generic meta-descriptions like "address review feedback" or "fix PR
+  comments".
 
 ## Verification
 
